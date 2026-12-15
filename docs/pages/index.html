@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>服装店扫码出入库 · 使用教程</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="logo">衣</span>
+        <div>
+          <strong>服装店扫码出入库</strong>
+          <small>使用教程</small>
+        </div>
+      </div>
+      <nav>
+        <a href="#quick-start" class="nav-link active">快速开始</a>
+        <a href="#deploy" class="nav-link">部署安装</a>
+        <a href="#config" class="nav-link">配置说明</a>
+        <a href="#first-use" class="nav-link">首次使用</a>
+        <a href="#catalog" class="nav-link">商品建档</a>
+        <a href="#inbound" class="nav-link">扫码入库</a>
+        <a href="#sale" class="nav-link">扫码开单</a>
+        <a href="#stock" class="nav-link">库存矩阵</a>
+        <a href="#report" class="nav-link">经营报表</a>
+        <a href="#ledger" class="nav-link">出入库流水</a>
+        <a href="#offline" class="nav-link">离线与同步</a>
+        <a href="#mobile" class="nav-link">手机 App</a>
+        <a href="#api" class="nav-link">API 文档</a>
+        <a href="#faq" class="nav-link">常见问题</a>
+      </nav>
+      <div class="sidebar-footer">
+        <a href="https://github.com/JavaKing84/clothing" target="_blank">GitHub 仓库</a>
+      </div>
+    </aside>
+
+    <main class="content">
+      <header class="hero">
+        <h1>服装店扫码出入库系统</h1>
+        <p class="lead">面向单店铺、两个库存地点的小型进销存系统。后端 Java 21 + Spring Boot + MySQL + Redis，前端 Vue 3 + Capacitor，支持扫码枪、手机相机扫码与断网离线开单。</p>
+        <div class="hero-actions">
+          <a href="#quick-start" class="btn btn-primary">立即开始</a>
+          <a href="#deploy" class="btn">部署教程</a>
+        </div>
+      </header>
+
+      <section id="quick-start" class="section">
+        <h2>快速开始</h2>
+        <p>如果你已经克隆了仓库，只需要三步即可跑起来：</p>
+        <div class="steps">
+          <div class="step">
+            <span class="step-num">1</span>
+            <div>
+              <strong>复制环境变量</strong>
+              <pre><code>cp .env.example .env
+chmod 600 .env</code></pre>
+            </div>
+          </div>
+          <div class="step">
+            <span class="step-num">2</span>
+            <div>
+              <strong>生成密钥并配置账号</strong>
+              <p>为 <code>DB_PASSWORD</code>、<code>DB_APP_PASSWORD</code>、<code>MQ_PASSWORD</code>、<code>JWT_SECRET</code> 分别生成独立随机值，并在 <code>BOOTSTRAP_ACCOUNTS</code> 中配置至少一个店主账号。</p>
+              <pre><code>openssl rand -hex 32</code></pre>
+            </div>
+          </div>
+          <div class="step">
+            <span class="step-num">3</span>
+            <div>
+              <strong>启动服务</strong>
+              <pre><code>docker compose config --quiet
+docker compose up -d --build</code></pre>
+              <p>启动完成后访问 <a href="http://localhost:8081" target="_blank">http://localhost:8081</a>。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="deploy" class="section">
+        <h2>部署安装</h2>
+        <h3>环境要求</h3>
+        <ul>
+          <li>Docker 20.10+ 与 Docker Compose v2</li>
+          <li>至少 2GB 可用内存</li>
+          <li>开放端口：8081（Web）、18081（API）、13306（MySQL）、16379（Redis）、15673/25672（RabbitMQ）</li>
+        </ul>
+
+        <h3>本地开发环境</h3>
+        <p>如果不使用 Docker，需要自行安装：</p>
+        <ul>
+          <li>Java 21（OpenJDK / Temurin）</li>
+          <li>Maven 3.9+</li>
+          <li>Node.js 22+ 与 npm</li>
+          <li>MySQL 8.0</li>
+          <li>Redis 7.2</li>
+          <li>RabbitMQ 3.13</li>
+        </ul>
+
+        <h3>Docker Compose 部署</h3>
+        <pre><code># 1. 克隆仓库
+git clone git@github.com:JavaKing84/clothing.git
+cd clothing
+
+# 2. 配置环境变量
+cp .env.example .env
+chmod 600 .env
+# 编辑 .env，填写密码和 BOOTSTRAP_ACCOUNTS
+
+# 3. 构建并启动
+docker compose up -d --build
+
+# 4. 查看日志
+docker compose logs -f backend</code></pre>
+
+        <h3>手动部署</h3>
+        <pre><code># 后端
+cd backend
+mvn clean package -DskipTests
+java -jar target/clothing-1.0.0.jar
+
+# 前端
+cd frontend
+npm ci
+npm run build
+# 将 dist 目录交给 Nginx 或任意静态服务器托管</code></pre>
+      </section>
+
+      <section id="config" class="section">
+        <h2>配置说明</h2>
+        <p>所有配置通过根目录 <code>.env</code> 文件管理，不要提交到版本库。</p>
+        <table class="config-table">
+          <thead>
+            <tr><th>变量</th><th>说明</th><th>示例</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>DB_PASSWORD</code></td><td>MySQL root 密码</td><td>随机 64 位十六进制</td></tr>
+            <tr><td><code>DB_APP_PASSWORD</code></td><td>应用数据库账号密码</td><td>随机 64 位十六进制</td></tr>
+            <tr><td><code>MQ_PASSWORD</code></td><td>RabbitMQ 密码</td><td>随机 64 位十六进制</td></tr>
+            <tr><td><code>JWT_SECRET</code></td><td>JWT 签名密钥</td><td>随机 64 位十六进制</td></tr>
+            <tr><td><code>BOOTSTRAP_ACCOUNTS</code></td><td>初始化账号 JSON</td><td>见下方示例</td></tr>
+            <tr><td><code>CORS_ORIGINS</code></td><td>允许跨域来源</td><td>https://localhost,capacitor://localhost</td></tr>
+          </tbody>
+        </table>
+
+        <h3>初始化账号示例</h3>
+        <pre><code>BOOTSTRAP_ACCOUNTS='[
+  {"phone":"13800138000","password":"your-strong-password","nickname":"张老板","role":"OWNER"},
+  {"phone":"13900139000","password":"another-password","nickname":"小李","role":"CLERK"}
+]'</code></pre>
+        <p class="note">角色只有 <code>OWNER</code>（店主）和 <code>CLERK</code>（店员）两种。店员看不到进价、毛利，不能修改商品资料。</p>
+      </section>
+
+      <section id="first-use" class="section">
+        <h2>首次使用</h2>
+        <ol>
+          <li><strong>登录系统</strong>：使用配置的手机号和密码登录。</li>
+          <li><strong>新增供货商</strong>：进入「商品建档」页面，先添加供货商/厂牌。</li>
+          <li><strong>商品建档</strong>：录入货号、品名、供货商、品类、季节、进价、零售价、颜色、尺码。</li>
+          <li><strong>绑定条码</strong>：为每个 SKU 绑定吊牌条码，或使用系统自动生成的自印码。</li>
+          <li><strong>扫码入库</strong>：选择仓库和供货商，扫码或手输货号入库。</li>
+          <li><strong>扫码开单</strong>：销售时逐件扫码，填写实收金额后确认出库。</li>
+        </ol>
+      </section>
+
+      <section id="catalog" class="section">
+        <h2>商品建档</h2>
+        <h3>新增供货商</h3>
+        <p>在「商品建档」页面顶部填写供货商名称，点击「添加供货商」。供货商名称唯一，不能重复。</p>
+
+        <h3>新建款式</h3>
+        <p>一个款式对应多个颜色和尺码，系统会自动生成全部 SKU。填写项：</p>
+        <ul>
+          <li><strong>货号</strong>：唯一，如 <code>W26-1003</code>，扫码失败时可手输。</li>
+          <li><strong>品名</strong>：款式名称。</li>
+          <li><strong>供货商</strong>：从下拉选择。</li>
+          <li><strong>品类 / 季节</strong>：用于筛选和报表。</li>
+          <li><strong>进货日期 / 进价 / 零售价 / 特价</strong>：价格信息，店员不可见进价。</li>
+          <li><strong>尺码 / 颜色</strong>：用逗号分隔，如 <code>S,M,L</code> 和 <code>白色,黑色</code>。</li>
+        </ul>
+
+        <h3>绑定条码</h3>
+        <p>建档后系统会生成自印码 <code>YL-货号-颜色-尺码</code>。如果厂家已有吊牌条码，在「绑定已有吊牌条码」区域输入货号搜索 SKU，再绑定条码。</p>
+      </section>
+
+      <section id="inbound" class="section">
+        <h2>扫码入库</h2>
+        <ol>
+          <li>进入「扫码入库」页面。</li>
+          <li>选择仓库（总店 / 分店）。</li>
+          <li>选择供货商。</li>
+          <li>扫码或输入货号/条码，点击「识别」。</li>
+          <li>确认商品后填写数量（整箱可一次填箱内件数）。</li>
+          <li>可填写本批单件进价（留空使用商品档案进价）。</li>
+          <li>点击「确认提交入库」，库存增加。</li>
+        </ol>
+        <p class="note">撤销上一扫只删除最后一笔明细。确认整单后才过账，库存以服务器回执为准。</p>
+      </section>
+
+      <section id="sale" class="section">
+        <h2>扫码开单</h2>
+        <ol>
+          <li>进入「扫码开单」页面。</li>
+          <li>选择仓库。</li>
+          <li>逐件扫码，同款再次扫码会再加一件。</li>
+          <li>扫码失败可输入货号后选择颜色、尺码。</li>
+          <li>点击「填写实收并出库」。</li>
+          <li>填写实收金额、支付方式，可选填客户信息。</li>
+          <li>确认出库，库存减少。</li>
+        </ol>
+        <p class="note">任意一件库存不足会显示余量，整单不扣库存。销售并发以服务端为准。</p>
+      </section>
+
+      <section id="stock" class="section">
+        <h2>库存矩阵</h2>
+        <p>库存矩阵按货号/品名、供货商、颜色及季节筛选，行是尺码，列是颜色，显示各 SKU 数量。</p>
+        <ul>
+          <li>支持按货号、品名、条码搜索。</li>
+          <li>支持按供货商、季节、颜色筛选。</li>
+          <li>店主可看到进价与毛利，店员只看自己的业绩。</li>
+          <li>页面底部显示颜色合计与总件数。</li>
+        </ul>
+      </section>
+
+      <section id="report" class="section">
+        <h2>经营报表</h2>
+        <p>「经营报表」页面展示：</p>
+        <ul>
+          <li><strong>今日营业额</strong>：实收金额统计。</li>
+          <li><strong>本周 / 本月</strong>：营业额汇总。</li>
+          <li><strong>毛利</strong>：仅店主可见，实收减去成本。</li>
+          <li><strong>销量排行</strong>：按件数或金额排序。</li>
+          <li><strong>店员业绩</strong>：店主看全部，店员只看自己。</li>
+          <li><strong>导出 Excel</strong>：支持导出销售报表。</li>
+        </ul>
+      </section>
+
+      <section id="ledger" class="section">
+        <h2>出入库流水</h2>
+        <p>「出入库流水」页面记录所有库存变动：</p>
+        <ul>
+          <li>入库、出库、撤销冲正、调拨出、调拨入、盘点调整、退货入库、价格调整。</li>
+          <li>支持按类型、货号筛选。</li>
+          <li>显示流水号、结存、金额、单据号、操作人、时间。</li>
+          <li>撤销走冲正，不修改原记录。</li>
+        </ul>
+      </section>
+
+      <section id="offline" class="section">
+        <h2>离线与同步</h2>
+        <p>断网时，曾登录且加载过仓库/供应商的设备可继续录入条码与整单实收。确认过的单据先持久化在本机（IndexedDB），联网时按原账号、原仓库、原请求编号自动补传。</p>
+        <ul>
+          <li>看到「已入账」才表示服务端库存更新。</li>
+          <li>冲突记录及原因会保留在「单据同步」面板。</li>
+          <li>未确认的草稿不影响库存。</li>
+          <li>毛利采用同仓同 SKU 最近一次有效入库单价，未入库过时回落到建档进价。</li>
+        </ul>
+      </section>
+
+      <section id="mobile" class="section">
+        <h2>手机 App</h2>
+        <p>项目使用 Capacitor 支持 Android / iOS。构建步骤：</p>
+        <pre><code># 安装依赖
+npm --prefix frontend ci
+
+# 构建前端并同步到原生项目
+npm --prefix frontend run cap:sync
+
+# 打开 Android Studio / Xcode
+npm --prefix frontend run cap:android
+npm --prefix frontend run cap:ios</code></pre>
+        <p>原生构建需配置 HTTPS 后端地址 <code>VITE_API_BASE</code>，并在 <code>.env</code> 的 <code>CORS_ORIGINS</code> 中加入移动端来源。</p>
+      </section>
+
+      <section id="api" class="section">
+        <h2>API 文档</h2>
+        <p>后端启动后访问 <a href="http://localhost:18081/doc" target="_blank">http://localhost:18081/doc</a> 查看 Swagger UI。</p>
+        <p>主要接口分组：</p>
+        <ul>
+          <li><strong>01 认证</strong>：登录、当前用户信息。</li>
+          <li><strong>02 元数据</strong>：下拉选项、仓库、员工。</li>
+          <li><strong>03 商品目录</strong>：建档、查款、扫码解析。</li>
+          <li><strong>04 库存查询</strong>：矩阵视图、待补货、单 SKU。</li>
+          <li><strong>05 入库</strong>：入库单创建与提交。</li>
+          <li><strong>06 销售</strong>：开单、加购、结账。</li>
+          <li><strong>07 退货与调拨</strong>：退货、调拨。</li>
+          <li><strong>08 盘点</strong>：盘点任务。</li>
+          <li><strong>09 流水</strong>：流水查询与撤销。</li>
+        </ul>
+      </section>
+
+      <section id="faq" class="section">
+        <h2>常见问题</h2>
+        <details>
+          <summary>端口被占用怎么办？</summary>
+          <p>修改 <code>.env</code> 中的 <code>WEB_PORT</code>、<code>API_PORT</code>、<code>MYSQL_PORT</code>、<code>REDIS_PORT</code>、<code>MQ_PORT</code> 等变量，避免与本机已有服务冲突。</p>
+        </details>
+        <details>
+          <summary>店员为什么看不到进价和毛利？</summary>
+          <p>这是权限设计：<code>CLERK</code> 角色没有 <code>stock:cost:read</code> 和 <code>report:profit:read</code> 权限。只有 <code>OWNER</code> 店主可以查看。</p>
+        </details>
+        <details>
+          <summary>离线单据同步失败怎么办？</summary>
+          <p>打开「单据同步」面板，查看冲突原因。库存不足时会根据服务端余量提示，核对后可重新补传或删除未入账记录。</p>
+        </details>
+        <details>
+          <summary>条码扫不出来怎么办？</summary>
+          <p>可输入货号后选择颜色和尺码。如果条码未建档，请店主到「商品建档」页面绑定条码。</p>
+        </details>
+        <details>
+          <summary>如何修改商品价格？</summary>
+          <p>目前前端仅支持建档时录入价格。如需改价，可调用 <code>PUT /api/v1/catalog/products/{spuNo}</code> 接口，需带版本号防止并发覆盖。</p>
+        </details>
+      </section>
+
+      <footer class="footer">
+        <p>服装店扫码出入库系统 · 使用教程</p>
+        <p><a href="https://github.com/JavaKing84/clothing" target="_blank">GitHub</a> · <a href="https://github.com/JavaKing84/clothing/blob/develop/README.md" target="_blank">README</a></p>
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    // 简单的导航高亮
+    const links = document.querySelectorAll('.nav-link');
+    const sections = document.querySelectorAll('.section');
+    window.addEventListener('scroll', () => {
+      let current = '';
+      sections.forEach(section => {
+        const top = section.offsetTop - 100;
+        if (window.scrollY >= top) current = section.getAttribute('id');
+      });
+      links.forEach(link => {
+        link.classList.remove('active');
+        if (link.getAttribute('href') === '#' + current) link.classList.add('active');
+      });
+    });
+  </script>
+</body>
+</html>

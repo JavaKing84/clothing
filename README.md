@@ -2,6 +2,8 @@
 
 面向单店铺、两个库存地点的小型进销存系统。后端使用 Java 21、Spring Boot、MySQL、Redis，前端使用 Vue 与 Capacitor。两仓可分别过账和查询。
 
+> **使用教程**：[https://javaking84.github.io/clothing/](https://javaking84.github.io/clothing/)
+
 ## 一期使用流程
 
 1. 店主新增供货商，再录入货号、尺码、颜色、进货日期、进价及售价，把吊牌条码绑定到对应 SKU。
