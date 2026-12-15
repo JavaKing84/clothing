@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">衣恋扫码</string>
+    <string name="title_activity_main">衣恋扫码</string>
+    <string name="package_name">com.yilian.clothing</string>
+    <string name="custom_url_scheme">com.yilian.clothing</string>
+</resources>
