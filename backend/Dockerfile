@@ -1,6 +1,6 @@
 # 多阶段构建：编译在带 Maven+JDK 的镜像里做，运行镜像只留 JRE
 # 单阶段构建会让镜像里带上整个 Maven 仓库（~300MB），运维拉取时间全浪费在无用的 jar 上
-ARG REGISTRY=docker.m.daocloud.io
+ARG REGISTRY=docker.io
 FROM ${REGISTRY}/library/maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /src
 # 先只拷 pom：依赖层可以缓存，改一行 Java 代码不必重下所有依赖

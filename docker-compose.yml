@@ -2,7 +2,7 @@
 #
 # 用法：
 #   docker compose up -d --build     # 首次会构建镜像（约 3-5 分钟）
-#   open http://localhost:8081       # 前端；后端 Swagger: http://localhost:18081/swagger-ui.html
+#   open http://localhost:8081       # 前端；后端 Swagger: http://localhost:18081/doc
 #
 # 端口特意避开 3306/6379/5672 这些"人人都装"的默认值：本机若已有 MySQL，
 # 用默认端口会直接起不来，而报错信息只会说 "port is already allocated"，
@@ -11,33 +11,35 @@ name: yilian-java
 
 services:
   mysql:
-    image: ${REGISTRY:-docker.m.daocloud.io}/library/mysql:8.0.36
+    image: ${REGISTRY:-docker.io}/library/mysql:8.0.36
     container_name: yilian-java-mysql
     command: >
       --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci
       --default-time-zone=+08:00 --max-connections=300
     environment:
-      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-root123}
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?请在 .env 配置数据库密码}
       MYSQL_DATABASE: yilian_clothing
+      MYSQL_USER: clothing
+      MYSQL_PASSWORD: ${DB_APP_PASSWORD:?请在 .env 配置应用数据库密码}
       TZ: Asia/Shanghai
     ports:
-      - "${MYSQL_PORT:-13306}:3306"
+      - "127.0.0.1:${MYSQL_PORT:-13306}:3306"
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:
       # 用 mysqladmin ping 而不是 mysql -e "select 1"：前者不占连接、不受初始化锁影响
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-p${DB_PASSWORD:-root123}"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-p${DB_PASSWORD:?请在 .env 配置数据库密码}"]
       interval: 5s
       timeout: 3s
       retries: 30
       start_period: 30s
 
   redis:
-    image: ${REGISTRY:-docker.m.daocloud.io}/library/redis:7.2-alpine
+    image: ${REGISTRY:-docker.io}/library/redis:7.2-alpine
     container_name: yilian-java-redis
     command: ["redis-server", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
     ports:
-      - "${REDIS_PORT:-16379}:6379"
+      - "127.0.0.1:${REDIS_PORT:-16379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -45,16 +47,16 @@ services:
       retries: 20
 
   rabbitmq:
-    image: ${REGISTRY:-docker.m.daocloud.io}/library/rabbitmq:3.13-management-alpine
+    image: ${REGISTRY:-docker.io}/library/rabbitmq:3.13-management-alpine
     container_name: yilian-java-mq
     environment:
       # guest 账号只允许 localhost 登录，容器间访问必须另建账号
       RABBITMQ_DEFAULT_USER: ${MQ_USER:-yilian}
-      RABBITMQ_DEFAULT_PASS: ${MQ_PASSWORD:-yilian123}
+      RABBITMQ_DEFAULT_PASS: ${MQ_PASSWORD:?请在 .env 配置消息队列密码}
       TZ: Asia/Shanghai
     ports:
-      - "${MQ_PORT:-15673}:5672"
-      - "${MQ_UI_PORT:-25672}:15672"
+      - "127.0.0.1:${MQ_PORT:-15673}:5672"
+      - "127.0.0.1:${MQ_UI_PORT:-25672}:15672"
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
@@ -66,21 +68,22 @@ services:
     build:
       context: ./backend
       args:
-        REGISTRY: ${REGISTRY:-docker.m.daocloud.io}
+        REGISTRY: ${REGISTRY:-docker.io}
     container_name: yilian-java-api
     environment:
       TZ: Asia/Shanghai
       DB_URL: jdbc:mysql://mysql:3306/yilian_clothing?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&rewriteBatchedStatements=true
-      DB_USER: root
-      DB_PASSWORD: ${DB_PASSWORD:-root123}
+      DB_USER: clothing
+      DB_PASSWORD: ${DB_APP_PASSWORD:?请在 .env 配置应用数据库密码}
       REDIS_HOST: redis
       MQ_HOST: rabbitmq
       MQ_USER: ${MQ_USER:-yilian}
-      MQ_PASSWORD: ${MQ_PASSWORD:-yilian123}
-      # 演示数据开关：首次启动灌入 6 款 66 SKU，让界面一打开就有内容
-      APP_DEMO_ENABLED: "true"
+      MQ_PASSWORD: ${MQ_PASSWORD:?请在 .env 配置消息队列密码}
+      JWT_SECRET: ${JWT_SECRET:?请在 .env 配置随机 JWT 密钥}
+      BOOTSTRAP_ACCOUNTS: ${BOOTSTRAP_ACCOUNTS:-[]}
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://localhost,capacitor://localhost}
     ports:
-      - "${API_PORT:-18081}:8080"
+      - "127.0.0.1:${API_PORT:-18081}:8080"
     depends_on:
       mysql:
         condition: service_healthy
@@ -99,12 +102,12 @@ services:
     build:
       context: ./frontend
       args:
-        REGISTRY: ${REGISTRY:-docker.m.daocloud.io}
+        REGISTRY: ${REGISTRY:-docker.io}
     container_name: yilian-java-web
     environment:
       TZ: Asia/Shanghai
     ports:
-      - "${WEB_PORT:-8081}:80"
+      - "127.0.0.1:${WEB_PORT:-8081}:80"
     depends_on:
       backend:
         condition: service_healthy

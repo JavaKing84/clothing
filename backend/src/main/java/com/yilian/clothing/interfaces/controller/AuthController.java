@@ -26,7 +26,7 @@ public class AuthController {
         this.authAppService = authAppService;
     }
 
-    @Operation(summary = "登录", description = "示例：{\"phone\":\"13800000000\",\"password\":\"123456\"}")
+    @Operation(summary = "手机号与密码登录")
     @PostMapping("/login")
     public Result<AuthAppService.LoginResult> login(@Valid @RequestBody LoginRequest request) {
         if (request.phone() == null || request.phone().length() != 11) {

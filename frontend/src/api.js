@@ -1,3 +1,6 @@
+import { Capacitor } from '@capacitor/core'
+import { ref } from 'vue'
+
 /**
  * 与后端交互的唯一出口。
  *
@@ -10,6 +13,15 @@
 
 const TOKEN_KEY = 'yl.token'
 const USER_KEY = 'yl.user'
+const configuredApi = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '')
+export const apiOrigin = Capacitor.isNativePlatform() ? configuredApi : ''
+export const sessionVersion = ref(0)
+function apiUrl(path) {
+  if (Capacitor.isNativePlatform() && !/^https:\/\/[^/?#]+$/.test(apiOrigin)) {
+    throw new BizError(400, '原生构建需配置 HTTPS 后端地址 VITE_API_BASE')
+  }
+  return apiOrigin + path
+}
 
 export class BizError extends Error {
   constructor(code, msg, data, traceId) {
@@ -29,9 +41,11 @@ export class OfflineError extends Error {
 
 export const session = {
   get token() {
+    sessionVersion.value
     return localStorage.getItem(TOKEN_KEY) || ''
   },
   get user() {
+    sessionVersion.value
     try {
       return JSON.parse(localStorage.getItem(USER_KEY) || 'null')
     } catch {
@@ -41,10 +55,12 @@ export const session = {
   save(token, user) {
     localStorage.setItem(TOKEN_KEY, token)
     localStorage.setItem(USER_KEY, JSON.stringify(user))
+    sessionVersion.value++
   },
   clear() {
     localStorage.removeItem(TOKEN_KEY)
     localStorage.removeItem(USER_KEY)
+    sessionVersion.value++
   },
   can(perm) {
     const perms = this.user?.permissions || []
@@ -53,24 +69,30 @@ export const session = {
 }
 
 async function request(method, path, body, options = {}) {
+  const url = apiUrl(path)
+  const token = session.token
   let resp
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), options.timeout ?? 12000)
   try {
-    resp = await fetch(path, {
+    resp = await fetch(url, {
       method,
       headers: {
         ...(body ? { 'Content-Type': 'application/json' } : {}),
-        ...(session.token ? { Authorization: 'Bearer ' + session.token } : {}),
+        ...(token ? { Authorization: 'Bearer ' + token } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
-      signal: options.timeout
-        ? AbortSignal.timeout(options.timeout)
-        : undefined,
+      signal: controller.signal,
+      cache: 'no-store',
     })
   } catch (e) {
     throw new OfflineError(e)
+  } finally {
+    clearTimeout(timer)
   }
 
-  if (resp.status === 401) {
+  if (token && session.token !== token) throw new BizError(401, '当前登录已变更')
+  if (resp.status === 401 && path !== '/api/v1/auth/login') {
     session.clear()
     if (location.hash !== '#/login') location.hash = '#/login'
     throw new BizError(401, '登录已过期，请重新登录', null, null)
@@ -98,36 +120,29 @@ export const api = {
   warehouses: () => request('GET', '/api/v1/warehouses'),
 
   // ---- 收银 ----
-  matrix: (warehouseId) => request('GET', `/api/v1/stock/matrix?warehouseId=${warehouseId}`),
-  // 扫码第一跳：条码 → SKU + 当前库存。三态返回（已绑定 / 未绑定 / 纯条码），
-  // 前端据此决定"直接加购"还是"切手动输入货号"（Q36/Q38）。
+  matrix: (warehouseId, filters = {}, options) => request('GET',
+    '/api/v1/stock/matrix?' + new URLSearchParams({ warehouseId, ...filters }), null, options),
+  meta: () => request('GET', '/api/v1/meta'),
+  suppliers: () => request('GET', '/api/v1/catalog/suppliers'),
+  search: (keyword) => request('GET', '/api/v1/catalog/search?' + new URLSearchParams({ keyword })),
+  submitOrder: (kind, body) => request('POST', '/api/v1/order-commands/' + kind, body),
   resolve: (barcode, warehouseId) =>
-    request('GET', `/api/v1/catalog/barcode/${encodeURIComponent(barcode)}?warehouseId=${warehouseId}`),
-  openOrder: (warehouseId) => request('POST', '/api/v1/sales/orders', { warehouseId }),
-  addItem: (orderNo, barcode, qty, scanToken) =>
-    request('POST', `/api/v1/sales/orders/${orderNo}/items`, { barcode, qty, scanToken }),
-  checkout: (orderNo, body) => request('POST', `/api/v1/sales/orders/${orderNo}/checkout`, body),
-
-  // ---- 入库 ----
-  openInbound: (warehouseId) => request('POST', '/api/v1/inbound/orders', { warehouseId, supplierId: 1 }),
-  addInboundItem: (orderNo, barcode, qty) =>
-    request('POST', `/api/v1/inbound/orders/${orderNo}/items`, { barcode, qty }),
-  submitInbound: (orderNo) => request('POST', `/api/v1/inbound/orders/${orderNo}/submit`),
+    request('GET', '/api/v1/catalog/resolve?' + new URLSearchParams({ barcode, warehouseId }),
+      null, { timeout: 3500 }),
 
   // ---- 报表与流水 ----
+  byClerk: (warehouseId) => request('GET', '/api/v1/reports/by-clerk?' + new URLSearchParams({ warehouseId })),
   overview: (warehouseId) => request('GET', `/api/v1/reports/overview?warehouseId=${warehouseId}`),
   profit: (warehouseId) => request('GET', `/api/v1/reports/profit?warehouseId=${warehouseId}`),
   ranking: (warehouseId, dim = 'qty') =>
     request('GET', `/api/v1/reports/ranking?warehouseId=${warehouseId}&dim=${dim}`),
   ledger: (params) => request('GET', '/api/v1/ledger?' + new URLSearchParams(params)),
 
-  // ---- 离线补传 ----
-  syncBatch: (batch) => request('POST', '/api/v1/sync/batch', batch),
 }
 
 /** 导出 xlsx：必须带 token，所以不能直接 window.open 一个链接。 */
 export async function downloadExport(kind, warehouseId) {
-  const resp = await fetch(`/api/v1/reports/export?kind=${kind}&warehouseId=${warehouseId}`, {
+  const resp = await fetch(apiUrl(`/api/v1/reports/export?type=${kind}&warehouseId=${warehouseId}`), {
     headers: session.token ? { Authorization: 'Bearer ' + session.token } : {},
   })
   if (!resp.ok) throw new BizError(resp.status, '导出失败')

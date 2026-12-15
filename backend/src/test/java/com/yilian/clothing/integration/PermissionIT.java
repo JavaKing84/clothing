@@ -17,6 +17,20 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class PermissionIT extends IntegrationTestSupport {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Test
+    void disabledAccountStopsAcceptingItsExistingToken() {
+        String clerk = login("13900000002");
+        jdbc.update("UPDATE sys_user SET status = 0 WHERE phone = '13900000002'");
+        try {
+            assertThat(get("/api/v1/auth/me", clerk).status()).isEqualTo(401);
+        } finally {
+            jdbc.update("UPDATE sys_user SET status = 1 WHERE phone = '13900000002'");
+        }
+    }
+
     @Test
     @DisplayName("店主能看到进价，店员看到的是 null（不是 0）")
     void clerkCannotSeePurchasePrice() {

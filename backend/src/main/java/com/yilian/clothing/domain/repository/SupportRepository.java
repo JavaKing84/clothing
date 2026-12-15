@@ -20,6 +20,8 @@ public interface SupportRepository {
 
     Optional<UserAccount> findUserByPhone(String phone);
 
+    Optional<UserAccount> findUserById(long id);
+
     Set<String> findPermissions(String role);
 
     List<Warehouse> listWarehouses(long shopId);

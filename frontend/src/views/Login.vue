@@ -5,8 +5,8 @@ import { api, session, BizError } from '../api'
 import { toast } from '../toast'
 
 const router = useRouter()
-const phone = ref('13800000000')
-const password = ref('123456')
+const phone = ref('')
+const password = ref('')
 const loading = ref(false)
 
 async function submit() {
@@ -30,28 +30,24 @@ async function submit() {
   <div class="wrap">
     <div class="panel card">
       <div class="mark">衣</div>
-      <h2>衣恋女装 · 扫码出入库</h2>
+      <h2>服装店 · 扫码出入库</h2>
       <p class="muted sub">柜台开单、库存矩阵、毛利报表，一个页面走完</p>
 
       <form @submit.prevent="submit">
         <label>手机号</label>
-        <input v-model="phone" autocomplete="username" placeholder="登录手机号" />
+        <input v-model="phone" autocomplete="username" placeholder="登录手机号" inputmode="tel" required />
         <label style="margin-top: 12px">密码</label>
-        <input v-model="password" type="password" autocomplete="current-password" placeholder="密码" />
+        <input v-model="password" type="password" autocomplete="current-password" placeholder="密码" required />
 
         <button class="btn btn-primary" style="width: 100%; margin-top: 18px" :disabled="loading">
           {{ loading ? '登录中…' : '登录' }}
         </button>
       </form>
 
-      <div class="hint muted">
-        <div>店主 13800000000 / 123456（15 项权限，可见进价与利润）</div>
-        <div>店员 13900000001 / 123456（9 项权限，看不到进价）</div>
-      </div>
     </div>
     <div class="side-note">
       <h3>今天店里怎么样？</h3>
-      <p>扫一下吊牌，库存当场减一；断网了也能继续扫，回店里一键补传。</p>
+      <p>扫码确认单据，库存自动更新。断网保存的单据会在联网后补传。</p>
     </div>
   </div>
 </template>

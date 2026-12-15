@@ -1,63 +1,95 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { api } from '../api'
+import { scanner } from '../scanner'
 import { toast } from '../toast'
 
-const props = defineProps({ warehouseId: { type: Number, default: 1 } })
-
+const props = defineProps({ warehouseId: { type: Number, required: true } })
 const data = ref({ colors: [], rows: [], colorTotals: {}, grandTotal: 0 })
-const keyword = ref('')
-const onlyStocked = ref(true)
+const filters = ref({ keyword: '', supplierId: '', season: '', color: '' })
+const meta = ref({ suppliers: [], seasonsInUse: [] })
+const barcode = ref('')
+const scanned = ref(null)
 const loading = ref(false)
-const elapsed = ref(0)
-
+const elapsed = ref(null)
+const failure = ref('')
+let generation = 0, timer
 async function load() {
+  const rev = ++generation
+  const start = performance.now()
   loading.value = true
-  const t0 = performance.now()
+  failure.value = ''
   try {
-    data.value = await api.matrix(props.warehouseId)
-    elapsed.value = Math.round(performance.now() - t0)
+    const args = Object.fromEntries(Object.entries(filters.value).filter(([, value]) => value))
+    const result = await api.matrix(props.warehouseId, args, { timeout: 10000 })
+    if (rev !== generation) return
+    data.value = result
+    elapsed.value = Math.round(performance.now() - start)
   } catch (e) {
-    toast.err(e.message || '加载失败')
+    if (rev === generation) {
+      data.value = { colors: [], rows: [], colorTotals: {}, grandTotal: 0 }
+      failure.value = e.message
+    }
   } finally {
-    loading.value = false
+    if (rev === generation) loading.value = false
   }
 }
 
-onMounted(load)
-watch(() => props.warehouseId, load)
-
-const rows = computed(() => {
-  const kw = keyword.value.trim().toLowerCase()
-  return data.value.rows.filter((r) => {
-    if (onlyStocked.value && r.rowTotal === 0) return false
-    if (!kw) return true
-    return (r.spuNo + ' ' + r.spuName + ' ' + r.category).toLowerCase().includes(kw)
-  })
-})
-
-/** 低库存判定：≤1 件视为要补，这是女装单店的经验阈值（断码比断货更常见）。 */
-function cellClass(n) {
-  if (!n) return 'cell-empty'
-  if (n <= 1) return 'cell-low'
-  if (n <= 3) return 'cell-mid'
-  return ''
+async function scan(useCamera = false) {
+  scanned.value = null
+  try {
+    if (useCamera) barcode.value = await scanner.scan()
+    if (!barcode.value.trim()) return
+    const hit = await api.resolve(barcode.value.trim(), props.warehouseId)
+    if (!hit.bound) { toast.err('条码未建档，可输入货号查询'); return }
+    scanned.value = hit
+    filters.value.keyword = hit.sku.spuNo
+  } catch (e) { toast.err(e.message) }
 }
+
+onMounted(() => {
+  load()
+  api.meta().then((values) => { meta.value = values }).catch(() => {})
+  window.addEventListener('focus', load)
+  window.addEventListener('online', load)
+})
+onUnmounted(() => {
+  generation++
+  clearTimeout(timer)
+  window.removeEventListener('focus', load)
+  window.removeEventListener('online', load)
+})
+watch(filters, () => {
+  generation++
+  clearTimeout(timer)
+  timer = setTimeout(load, 250)
+}, { deep: true, flush: 'sync' })
 </script>
 
 <template>
   <div>
     <div class="card toolbar">
-      <input v-model="keyword" placeholder="按货号 / 品名 / 品类筛选，例如 W26-1003" style="flex: 1" />
-      <label class="row muted" style="font-size: 12.5px">
-        <input type="checkbox" v-model="onlyStocked" style="width: auto" />
-        只看有货
-      </label>
+      <input v-model.trim="filters.keyword" placeholder="按货号 / 品名搜索" />
+      <select v-model="filters.supplierId" aria-label="供货商">
+        <option value="">全部供货商</option>
+        <option v-for="s in meta.suppliers" :key="s.id" :value="s.id">{{ s.supplierName }}</option>
+      </select>
+      <select v-model="filters.season" aria-label="季节">
+        <option value="">全部季节</option>
+        <option v-for="s in meta.seasonsInUse" :key="s">{{ s }}</option>
+      </select>
+      <input v-model.trim="filters.color" placeholder="颜色（精确）" />
       <span class="pill">共 {{ data.grandTotal }} 件</span>
-      <span class="pill" :class="elapsed < 3000 ? 'pill-ok' : 'pill-warn'">耗时 {{ elapsed }}ms</span>
+      <span v-if="elapsed != null" class="pill">{{ elapsed }}ms</span>
       <button class="btn" :disabled="loading" @click="load">{{ loading ? '刷新中…' : '刷新' }}</button>
     </div>
-
+    <form class="card toolbar" @submit.prevent="scan()">
+      <input v-model.trim="barcode" maxlength="64" placeholder="查询条码 / 扫码枪回车" />
+      <button class="btn">查询条码</button>
+      <button v-if="scanner.available()" type="button" class="btn" @click="scan(true)">相机</button>
+      <strong v-if="scanned">{{ scanned.sku.spuNo }} · {{ scanned.sku.color }}/{{ scanned.sku.size }} · 库存 {{ scanned.stockQty }} 件</strong>
+    </form>
+    <p v-if="failure" role="alert">{{ failure }}</p>
     <div class="card matrix-wrap">
       <table class="matrix">
         <thead>
@@ -75,18 +107,18 @@ function cellClass(n) {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="r in rows" :key="r.spuNo + r.size">
+          <tr v-for="r in data.rows" :key="r.spuNo + '|' + r.size">
             <td class="sticky-1">
               <div>{{ r.spuName }}</div>
               <div class="mono muted" style="font-size: 11.5px">{{ r.spuNo }}</div>
             </td>
             <td class="sticky-2"><strong>{{ r.size }}</strong></td>
-            <td v-for="c in data.colors" :key="c" class="num" :class="cellClass(r.cells[c])">
-              {{ r.cells[c] || '·' }}
+            <td v-for="c in data.colors" :key="c" class="num">
+              {{ r.cells[c] ?? 0 }}
             </td>
             <td class="num" style="text-align: right; font-weight: 600">{{ r.rowTotal }}</td>
           </tr>
-          <tr v-if="!rows.length">
+          <tr v-if="!data.rows.length">
             <td :colspan="data.colors.length + 3" class="muted" style="padding: 40px; text-align: center">
               没有匹配的款。试试清空筛选，或到「扫码入库」先把货入进来。
             </td>
@@ -95,17 +127,14 @@ function cellClass(n) {
       </table>
     </div>
 
-    <div class="legend muted">
-      <span><i class="dot d-low"></i> ≤1 件（要补）</span>
-      <span><i class="dot d-mid"></i> ≤3 件</span>
-      <span>「·」表示该色已无货——矩阵只传非零格，避免误读成"有货但 0"</span>
-    </div>
+
   </div>
 </template>
 
 <style scoped>
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
   padding: 12px 14px;
@@ -158,40 +187,5 @@ thead .sticky-2 {
   background: #fbf7ef;
   font-size: 12.5px;
   color: var(--ink-2);
-}
-.cell-empty {
-  color: #cbc2b2;
-}
-.cell-low {
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 600;
-}
-.cell-mid {
-  background: #fbf0d8;
-  color: var(--warn);
-}
-.legend {
-  display: flex;
-  gap: 18px;
-  align-items: center;
-  margin-top: 10px;
-  font-size: 12px;
-  flex-wrap: wrap;
-}
-.dot {
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  border-radius: 2px;
-  margin-right: 5px;
-}
-.d-low {
-  background: var(--accent-soft);
-  border: 1px solid #eccfc8;
-}
-.d-mid {
-  background: #fbf0d8;
-  border: 1px solid #ecdcb6;
 }
 </style>

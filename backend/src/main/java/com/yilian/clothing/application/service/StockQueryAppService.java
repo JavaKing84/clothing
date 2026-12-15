@@ -71,13 +71,15 @@ public class StockQueryAppService {
     }
 
     /**
-     * 缓存签名：把查询条件拼成稳定字符串再哈希。
-     * 直接用 String.hashCode 会有碰撞（两个不同条件命中同一缓存），
-     * 但代价只是"偶发看到别人的筛选结果 60 秒"——在门店场景可接受，
-     * 所以不引入 MD5/SHA 的计算开销。这个取舍要写下来，否则后人会以为是 bug。
+     * 查询参数独立编码，避免不同筛选条件的缓存键碰撞。
      */
     private String signature(long warehouseId, String keyword, Long supplierId, String season,
                              String color, String category) {
-        return Integer.toHexString(java.util.Objects.hash(warehouseId, keyword, supplierId, season, color, category));
+        StringBuilder result = new StringBuilder();
+        for (Object arg : new Object[]{warehouseId, keyword, supplierId, season, color, category}) {
+            String value = arg == null ? "" : arg.toString();
+            result.append(value.length()).append(':').append(value);
+        }
+        return result.toString();
     }
 }

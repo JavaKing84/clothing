@@ -15,7 +15,6 @@
     "cap:run:ios": "npm run cap:sync && npx cap run ios"
   },
   "dependencies": {
-    "@capacitor-community/sqlite": "github:capacitor-community/sqlite",
     "@capacitor/android": "^9.2.0",
     "@capacitor/app": "^9.0.2",
     "@capacitor/barcode-scanner": "^4.0.1",

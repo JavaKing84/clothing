@@ -101,6 +101,22 @@ public class CatalogController {
         return Result.ok(catalogAppService.resolve(barcode, warehouseId));
     }
 
+    @GetMapping("/resolve")
+    public Result<CatalogAppService.ScanView> resolveQuery(
+            @RequestParam String barcode, @RequestParam long warehouseId) {
+        return Result.ok(catalogAppService.resolve(barcode, warehouseId));
+    }
+
+    @PostMapping("/barcodes")
+    @RequirePermission(Permission.CATALOG_WRITE)
+    public Result<Void> bindBarcode(@Valid @RequestBody BarcodeRequest request) {
+        catalogAppService.bindBarcode(request.skuId(), request.barcode());
+        return Result.ok();
+    }
+
+    public record BarcodeRequest(@jakarta.validation.constraints.Positive long skuId,
+                                 @NotBlank @jakarta.validation.constraints.Size(max = 64) String barcode) {}
+
     @Operation(summary = "按货号/品名搜索 SKU（Q38 扫不出码时手输）")
     @GetMapping("/search")
     public Result<List<SkuView>> search(@RequestParam String keyword) {

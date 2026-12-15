@@ -29,12 +29,12 @@ public class WebConfig implements WebMvcConfigurer {
     @Override
     public void addCorsMappings(CorsRegistry registry) {
         registry.addMapping("/api/**")
-                .allowedOriginPatterns(allowedOrigins.split(","))
+                .allowedOrigins(java.util.Arrays.stream(allowedOrigins.split(",")).map(String::strip).toArray(String[]::new))
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS")
                 .allowedHeaders("*")
                 // 前端要读 traceId 才能在报错弹窗里展示，必须显式暴露
                 .exposedHeaders("X-Trace-Id")
-                .allowCredentials(true)
+                .allowCredentials(false)
                 .maxAge(3600);
     }
 

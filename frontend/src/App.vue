@@ -1,217 +1,178 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { session } from './api'
-import { offline } from './offline'
-import { toasts } from './toast'
+import { api, session } from './api'
+import { flush, queueVersion, orders, orderScope, retry, removeConflict } from './order-queue'
+import { toast, toasts } from './toast'
 
 const route = useRoute()
 const router = useRouter()
-
 const isLogin = computed(() => route.path === '/login')
 const user = computed(() => session.user)
-const warehouseId = ref(Number(localStorage.getItem('yl.warehouse') || 1))
-
-const navs = [
-  { path: '/sale', title: '扫码开单', icon: '⌗' },
-  { path: '/stock', title: '库存矩阵', icon: '▦' },
-  { path: '/inbound', title: '扫码入库', icon: '↧' },
-  { path: '/report', title: '经营报表', icon: '◲' },
-  { path: '/ledger', title: '出入库流水', icon: '≡' },
+const warehouseId = ref(null)
+const warehouses = ref([])
+const warehouseError = ref('')
+const queue = ref([])
+const showQueue = ref(false)
+const legacy = ref(false)
+const pending = computed(() => queue.value.filter((r) => r.state !== 'done').length)
+const list = [
+  { path: '/sale', title: '扫码开单' }, { path: '/stock', title: '库存矩阵' },
+  { path: '/inbound', title: '扫码入库' }, { path: '/catalog', title: '商品建档', perm: 'catalog:write' },
+  { path: '/report', title: '经营报表', perm: 'report:read' }, { path: '/ledger', title: '出入库流水' },
 ]
+const navs = computed(() => list.filter((n) => !n.perm || session.can(n.perm)))
 
-const pending = ref(offline.size())
+async function refreshQueue() {
+  const scope = orderScope()
+  try {
+    const result = await orders(scope)
+    if (scope === orderScope()) queue.value = result
+  } catch (e) {
+    toast.err('读取本地单据失败：' + e.message)
+  }
+}
 
-// 路由切换时刷新离线队列角标：补传完回来立刻能看到清零
-router.afterEach(() => {
-  pending.value = offline.size()
+async function loadWarehouses() {
+  const scope = orderScope()
+  if (!scope) { warehouses.value = []; warehouseId.value = null; return }
+  const key = 'yl.warehouses.' + scope
+  function install(list) {
+    warehouses.value = list
+    const current = Number(localStorage.getItem('yl.warehouse.' + scope))
+    warehouseId.value = list.find((w) => w.id === current)?.id || list.find((w) => w.isDefault)?.id || list[0]?.id
+    warehouseError.value = list.length ? '' : '当前账号没有可用仓库'
+  }
+  try { install(JSON.parse(localStorage.getItem(key) || '[]')) } catch { /* ignore old cache */ }
+  try {
+    const result = await api.warehouses()
+    if (scope !== orderScope()) return
+    install(result)
+    localStorage.setItem(key, JSON.stringify(result))
+  } catch (e) {
+    if (scope === orderScope() && !warehouseId.value) warehouseError.value = '请联网加载仓库：' + e.message
+  }
+}
+
+function syncNow() {
+  flush().catch((e) => toast.err('本机单据同步异常：' + e.message))
+}
+
+watch([isLogin, user], () => {
+  showQueue.value = false
+  queue.value = []
+  refreshQueue()
+  loadWarehouses()
+  syncNow()
+}, { immediate: true })
+watch(queueVersion, refreshQueue)
+
+let timer
+onMounted(() => {
+  window.addEventListener('online', syncNow)
+  window.addEventListener('focus', syncNow)
+  timer = setInterval(syncNow, 20000)
+  try { legacy.value = JSON.parse(localStorage.getItem('yl.offline.queue') || '[]').length > 0 } catch { /* old data untouched */ }
+})
+onUnmounted(() => {
+  window.removeEventListener('online', syncNow)
+  window.removeEventListener('focus', syncNow)
+  clearInterval(timer)
 })
 
 function switchWarehouse(e) {
-  warehouseId.value = Number(e.target.value)
-  localStorage.setItem('yl.warehouse', String(warehouseId.value))
-  // 门店切换会影响所有页面的查询，用整页刷新避免"某些页面还拿着旧仓号"的幽灵 bug
-  location.reload()
+  const next = Number(e.target.value)
+  if (next === warehouseId.value || !warehouses.value.some((w) => w.id === next)) return
+  if (!window.confirm('切换仓库会清空未提交草稿；已保存单据仍按原仓库补传。现在切换？')) {
+    e.target.value = warehouseId.value
+    return
+  }
+  warehouseId.value = next
+  localStorage.setItem('yl.warehouse.' + orderScope(), String(next))
 }
 
 function logout() {
   session.clear()
   router.push('/login')
 }
+
+async function retryRow(id) {
+  try { await retry(id) } catch (e) { toast.err(e.message) }
+}
+
+async function discardRow(id) {
+  if (!window.confirm('此单未入账。确定删除本机记录吗？')) return
+  try { await removeConflict(id) } catch (e) { toast.err(e.message) }
+}
 </script>
 
 <template>
-  <div v-if="isLogin" class="login-wrap">
-    <router-view />
-  </div>
-
+  <div v-if="isLogin" class="login-wrap"><router-view /></div>
   <div v-else class="shell">
     <aside class="side">
-      <div class="brand">
-        <div class="brand-mark">衣</div>
-        <div>
-          <div class="brand-name">衣恋女装</div>
-          <div class="brand-sub">扫码出入库 · v2</div>
-        </div>
-      </div>
-
+      <strong>{{ user?.shopName || '服装店' }} · 扫码出入库</strong>
       <nav>
-        <router-link v-for="n in navs" :key="n.path" :to="n.path" class="nav" active-class="nav-on">
-          <span class="nav-icon">{{ n.icon }}</span>
-          <span>{{ n.title }}</span>
-        </router-link>
+        <router-link v-for="n in navs" :key="n.path" :to="n.path" class="nav" active-class="nav-on">{{ n.title }}</router-link>
       </nav>
-
       <div class="side-foot">
-        <div v-if="pending" class="pill pill-warn" style="margin-bottom: 8px">
-          离线待补传 {{ pending }} 笔
-        </div>
-        <div class="who">{{ user?.nickname || user?.phone }}</div>
-        <div class="muted" style="font-size: 12px">
-          {{ user?.roleName || user?.role }} · 权限 {{ user?.permissions?.length || 0 }} 项
-        </div>
-        <button class="btn-ghost" style="margin-top: 8px; padding-left: 0" @click="logout">退出登录</button>
+        <span>{{ user?.nickname }} · {{ user?.roleLabel }}</span>
+        <button class="btn-ghost" @click="logout">退出登录</button>
       </div>
     </aside>
-
     <main class="main">
-      <header class="top">
+      <header class="top spread">
         <h1>{{ route.meta.title }}</h1>
-        <div class="row">
-          <label class="muted" style="font-size: 12px">门店</label>
-          <select :value="warehouseId" @change="switchWarehouse" style="padding: 6px 10px">
-            <option :value="1">总店</option>
-            <option :value="2">分店</option>
-          </select>
+        <div class="row top-actions">
+          <label>仓库
+            <select :value="warehouseId" @change="switchWarehouse">
+              <option v-for="w in warehouses" :key="w.id" :value="w.id">{{ w.warehouseName }}</option>
+            </select>
+          </label>
+          <button class="btn" @click="showQueue = !showQueue">单据同步{{ pending ? `（${pending}）` : '' }}</button>
         </div>
       </header>
-      <router-view :warehouse-id="warehouseId" />
+      <section v-if="showQueue" class="card queue">
+        <div class="spread"><h3>本机单据</h3><button class="btn" @click="syncNow">立即同步</button></div>
+        <p class="muted">联网时自动重试，只同步当前账号的单据；库存不足等冲突需核对后处理。</p>
+        <p v-if="legacy" role="alert">发现旧版离线条码记录。旧记录保留在设备上，须由店主核对原店员、仓库和实收后手工补录。</p>
+        <p v-if="!queue.length" class="muted">没有本机单据。</p>
+        <div v-for="r in [...queue].reverse()" :key="r.id" class="queue-row">
+          <span>{{ r.kind === 'inbound' ? '入库' : '销售' }} · {{ warehouses.find(w => w.id === r.body.warehouseId)?.warehouseName || r.body.warehouseId }} · {{ new Date(r.at).toLocaleString() }}</span>
+          <strong v-if="r.state === 'done'">已入账 {{ r.orderNo }}</strong>
+          <template v-else-if="r.state === 'conflict'">
+            <span role="alert">{{ r.reason }}</span>
+            <small>条目：{{ r.body.lines.map(l => (l.barcode || ('SKU ' + l.skuId)) + ' × ' + l.qty).join('、') }}</small>
+            <div class="row"><button class="btn" @click="retryRow(r.id)">重新核对并补传</button>
+              <button class="btn-ghost" @click="discardRow(r.id)">删除未入账记录</button></div>
+          </template>
+          <span v-else>待确认入账</span>
+        </div>
+      </section>
+      <p v-if="warehouseError" role="alert">{{ warehouseError }} <button class="btn" @click="loadWarehouses">重试</button></p>
+      <router-view v-if="warehouseId" :key="route.path + ':' + warehouseId" :warehouse-id="warehouseId" />
     </main>
-
-    <div class="toasts">
-      <div v-for="t in toasts" :key="t.id" class="toast" :class="'toast-' + t.type">{{ t.text }}</div>
-    </div>
+  </div>
+  <div class="toasts" aria-live="polite">
+    <div v-for="t in toasts" :key="t.id" class="toast" :class="'toast-' + t.type">{{ t.text }}</div>
   </div>
 </template>
 
 <style scoped>
-.shell {
-  display: grid;
-  grid-template-columns: 216px 1fr;
-  height: 100%;
-}
-
-.side {
-  background: var(--ink);
-  color: #efe7d8;
-  display: flex;
-  flex-direction: column;
-  padding: 18px 14px;
-  gap: 18px;
-}
-
-.brand {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  padding: 4px 6px 14px;
-  border-bottom: 1px solid rgba(239, 231, 216, 0.12);
-}
-.brand-mark {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  background: var(--accent);
-  display: grid;
-  place-items: center;
-  font-family: "Songti SC", serif;
-  font-size: 18px;
-}
-.brand-name {
-  font-family: "Songti SC", serif;
-  font-size: 15px;
-  letter-spacing: 0.06em;
-}
-.brand-sub {
-  font-size: 11px;
-  color: rgba(239, 231, 216, 0.55);
-  margin-top: 2px;
-}
-
-nav {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.nav {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  color: rgba(239, 231, 216, 0.78);
-  text-decoration: none;
-  font-size: 13.5px;
-}
-.nav:hover {
-  background: rgba(239, 231, 216, 0.08);
-  color: #fff;
-}
-.nav-on {
-  background: rgba(239, 231, 216, 0.14);
-  color: #fff;
-}
-.nav-icon {
-  width: 16px;
-  text-align: center;
-  opacity: 0.8;
-}
-
-.side-foot {
-  margin-top: auto;
-  padding: 12px 6px 0;
-  border-top: 1px solid rgba(239, 231, 216, 0.12);
-}
-.who {
-  font-size: 13px;
-}
-
-.main {
-  overflow: auto;
-  padding: 22px 26px 40px;
-}
-.top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 18px;
-}
-.top h1 {
-  font-size: 20px;
-}
-
-.toasts {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  z-index: 50;
-}
-.toast {
-  padding: 11px 16px;
-  border-radius: 9px;
-  background: var(--ink);
-  color: #fbf7ef;
-  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.5);
-  max-width: 360px;
-  font-size: 13px;
-}
-.toast-err {
-  background: var(--accent);
-}
-.toast-ok {
-  background: var(--ok);
+.shell { display:grid;grid-template-columns:200px minmax(0,1fr);min-height:100dvh }
+.side { background:#fbf7ef;border-right:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:16px }
+.nav { display:block;padding:9px;border-radius:6px;color:inherit;text-decoration:none }
+.nav-on { background:var(--accent-soft);font-weight:700 }
+.main { padding:16px;min-width:0 }
+.top { gap:10px;flex-wrap:wrap;margin-bottom:16px }
+.top-actions { flex-wrap:wrap }
+.side-foot { margin-top:auto }
+.queue { padding:14px;margin-bottom:14px }
+.queue-row { display:grid;gap:4px;padding:8px 0;border-top:1px solid var(--line);overflow-wrap:anywhere }
+@media(max-width:720px) {
+  .shell { grid-template-columns:minmax(0,1fr) }
+  .side { border-right:0;padding:10px;gap:8px }
+  .side nav { display:flex;flex-wrap:wrap;gap:3px }
+  .side-foot { display:flex;align-items:center;justify-content:space-between }
+  .main { padding:12px }
 }
 </style>

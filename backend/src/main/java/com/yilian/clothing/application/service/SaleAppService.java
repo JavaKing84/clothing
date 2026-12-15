@@ -81,6 +81,9 @@ public class SaleAppService {
     @Transactional
     public SaleOrder open(long warehouseId, String remark) {
         Operator op = requireOperator();
+        if (supportRepository.listWarehouses(op.shopId()).stream().noneMatch(w -> w.id().equals(warehouseId))) {
+            throw BizException.of(ResultCode.PARAM_ERROR, "仓库不存在");
+        }
         String orderNo = bizNoGenerator.saleNo();
         long id = saleRepository.insertOrder(orderNo, warehouseId, op.id(), op.nickname(), remark);
         return saleRepository.findById(id, op.canSeeCost()).orElseThrow();
@@ -92,8 +95,14 @@ public class SaleAppService {
     @Transactional
     public AddResult addItem(String orderNo, String barcode, int qty, String scanToken,
                              boolean force, String reason) {
+        return addItem(orderNo, barcode, null, qty, scanToken, force, reason);
+    }
+
+    @Transactional
+    public AddResult addItem(String orderNo, String barcode, Long skuId, int qty, String scanToken,
+                             boolean force, String reason) {
         Operator op = requireOperator();
-        if (qty <= 0) {
+        if (qty <= 0 || qty > 2000) {
             throw BizException.of(ResultCode.PARAM_ERROR, "数量必须大于 0");
         }
         if (scanToken == null || scanToken.isBlank()) {
@@ -101,21 +110,25 @@ public class SaleAppService {
             throw BizException.of(ResultCode.TOKEN_MISSING);
         }
 
-        // ---- 第 1 层：幂等。已处理过的令牌直接回放首次结果 ----
+        if (force && (reason == null || reason.isBlank() || reason.length() > 160)) {
+            throw BizException.of(ResultCode.FORCE_REASON_REQUIRED);
+        }
+        SaleOrder order = requireOwnOrder(orderNo, op, true);
+        SkuView sku = (skuId == null ? catalogRepository.findSkuByBarcode(barcode, true)
+                : catalogRepository.findSkuById(skuId, true))
+                .orElseThrow(() -> BizException.of(ResultCode.BARCODE_UNKNOWN));
         var replayed = flowRepository.findByScanToken(scanToken);
         if (replayed.isPresent()) {
-            StockFlow f = replayed.get();
-            return new AddResult(orderNo, f.skuId(), f.spuNo(), f.spuName(), f.size(), f.color(),
-                    f.quantity(), f.afterQty(), true, f.flowNo(), "该次扫码已处理，未重复扣减");
+            return replay(orderNo, sku, qty, op, replayed.get());
         }
-
-        SaleOrder order = saleRepository.findByNo(orderNo, true)
-                .orElseThrow(() -> BizException.of(ResultCode.NOT_FOUND, "销售单不存在"));
         if (!order.open()) {
             throw BizException.of(ResultCode.ORDER_STATE_ILLEGAL, "该单已结账或已取消");
         }
-        SkuView sku = catalogRepository.findSkuByBarcode(barcode, true)
-                .orElseThrow(() -> BizException.of(ResultCode.BARCODE_UNKNOWN).with("barcode", barcode));
+        var existingItem = order.items().stream().filter(i -> i.skuId().equals(sku.id())).findFirst();
+        BigDecimal tagPrice = existingItem.map(SaleOrder.Item::tagPrice).orElse(sku.tagPrice());
+        BigDecimal costPrice = existingItem.map(SaleOrder.Item::costPrice)
+                .orElseGet(() -> flowRepository.latestInboundCost(sku.id(), order.warehouseId())
+                        .orElse(sku.purchasePrice() == null ? BigDecimal.ZERO : sku.purchasePrice()));
 
         // ---- 第 2 层：Redis 闸门。只挡"明显不够"的请求，不承担正确性 ----
         stockGate.warmUp(order.warehouseId(), sku.id(),
@@ -154,13 +167,12 @@ public class SaleAppService {
                     // 毛利恒为负（sale_price 为 null 时 SUM 得到 null→0，而成本仍在减）。
                     // 结账时的抹零/折扣不在这里改，而是补一条数量为 0 的 PRICE_ADJUST 流水，
                     // 于是 SUM(sale_price) over (2,7,8) 恰好等于实收，账自然平。
-                    .withPrices(sku.tagPrice().multiply(BigDecimal.valueOf(qty)), sku.purchasePrice())
+                    .withPrices(tagPrice.multiply(BigDecimal.valueOf(qty)), costPrice)
                     .withAllowNegative(force)
                     .withRemark(force ? "强制出库：" + (reason == null ? "" : reason) : null));
 
             saleRepository.upsertItem(order.id(), sku.id(), sku.spuId(), sku.spuNo(), sku.spuName(),
-                    sku.size(), sku.color(), qty, sku.tagPrice(),
-                    sku.purchasePrice() == null ? BigDecimal.ZERO : sku.purchasePrice(), flow.flowNo());
+                    sku.size(), sku.color(), qty, tagPrice, costPrice, flow.flowNo());
             saleRepository.refreshTotals(order.id());
         } catch (DuplicateKeyException dup) {
             // 同一 scanToken 的两个请求几乎同时到达：第 1 层的预查都扑空，都走到这里，
@@ -169,9 +181,7 @@ public class SaleAppService {
             TransactionAspectSupport.currentTransactionStatus().rollbackToSavepoint(savepoint);
             stockGate.refund(order.warehouseId(), sku.id(), qty);
             StockFlow first = flowRepository.findByScanTokenCurrent(scanToken).orElseThrow(() -> dup);
-            return new AddResult(orderNo, first.skuId(), first.spuNo(), first.spuName(), first.size(),
-                    first.color(), first.quantity(), first.afterQty(), true, first.flowNo(),
-                    "该次扫码已被并发请求处理，未重复扣减");
+            return replay(orderNo, sku, qty, op, first);
         } catch (RuntimeException e) {
             // 事务会回滚，但 Redis 的预扣不会自动回滚，必须手动补回去，
             // 否则 Redis 里的余量会越用越少，最后出现"明明有货却提示仅剩 0 件"
@@ -210,8 +220,7 @@ public class SaleAppService {
     @Transactional
     public SaleOrder removeItem(String orderNo, long itemId) {
         Operator op = requireOperator();
-        SaleOrder order = saleRepository.findByNo(orderNo, true)
-                .orElseThrow(() -> BizException.of(ResultCode.NOT_FOUND, "销售单不存在"));
+        SaleOrder order = requireOwnOrder(orderNo, op, true);
         if (!order.open()) {
             throw BizException.of(ResultCode.ORDER_STATE_ILLEGAL, "已结账的单请走退货流程");
         }
@@ -234,22 +243,25 @@ public class SaleAppService {
     @Transactional
     public SaleOrder checkout(String orderNo, CheckoutCmd cmd) {
         Operator op = requireOperator();
-        SaleOrder order = saleRepository.findByNo(orderNo, true)
-                .orElseThrow(() -> BizException.of(ResultCode.NOT_FOUND, "销售单不存在"));
+        SaleOrder order = requireOwnOrder(orderNo, op, true);
         if (!order.open()) {
             throw BizException.of(ResultCode.ORDER_STATE_ILLEGAL, "该单已结账或已取消");
         }
         if (order.items().isEmpty()) {
             throw BizException.of(ResultCode.PARAM_ERROR, "空单不能结账");
         }
-        if (cmd.receivedAmount() == null) {
-            throw BizException.of(ResultCode.PARAM_ERROR, "请填写实收金额");
+        if (cmd.receivedAmount() == null || cmd.receivedAmount().signum() < 0
+                || cmd.receivedAmount().stripTrailingZeros().scale() > 2
+                || !java.util.Set.of("CASH", "WECHAT", "ALIPAY", "CARD").contains(
+                        cmd.payType() == null ? "" : cmd.payType())) {
+            throw BizException.of(ResultCode.PARAM_ERROR, "请填写非负实收金额（最多两位小数）并选择支付方式");
         }
-
         BigDecimal tagTotal = PricingService.tagTotal(order.items());
-        BigDecimal discount = cmd.discountAmount() != null
-                ? cmd.discountAmount()
-                : tagTotal.subtract(cmd.receivedAmount());
+        BigDecimal discount = tagTotal.subtract(cmd.receivedAmount());
+        if (discount.signum() < 0 || (cmd.discountAmount() != null && cmd.discountAmount().compareTo(discount) != 0)
+                || tagTotal.compareTo(new BigDecimal("9999999.99")) > 0) {
+            throw BizException.of(ResultCode.PARAM_ERROR, "实收不得高于吊牌合计，折扣须与实收一致");
+        }
 
         // 折扣分摊到每件，销量排行才能算出真实毛利（Q59）
         List<SaleOrder.Item> priced = PricingService.allocateDiscount(order.items(), discount);
@@ -309,9 +321,11 @@ public class SaleAppService {
     /** 取消未结账的单（顾客走了）：逐条冲正 + 回补 */
     @Transactional
     public SaleOrder cancel(String orderNo, String reason) {
-        Operator op = requireOperator();
-        SaleOrder order = saleRepository.findByNo(orderNo, true)
-                .orElseThrow(() -> BizException.of(ResultCode.NOT_FOUND, "销售单不存在"));
+        return cancelAs(orderNo, reason, requireOperator());
+    }
+
+    private SaleOrder cancelAs(String orderNo, String reason, Operator op) {
+        SaleOrder order = requireOwnOrder(orderNo, op, true);
         if (!order.open()) {
             throw BizException.of(ResultCode.ORDER_STATE_ILLEGAL, "只有未结账的单可以取消");
         }
@@ -331,7 +345,8 @@ public class SaleAppService {
         int count = 0;
         for (String orderNo : expired) {
             try {
-                cancel(orderNo, "超时未结账自动取消");
+                cancelAs(orderNo, "超时未结账自动取消",
+                        new Operator(0L, "", "系统", com.yilian.clothing.domain.model.Role.OWNER, 1L, java.util.Set.of()));
                 count++;
             } catch (BizException ignored) {
                 // 别人刚好结账了，跳过即可
@@ -364,8 +379,7 @@ public class SaleAppService {
 
     public SaleOrder detail(String orderNo) {
         Operator op = requireOperator();
-        return saleRepository.findByNo(orderNo, op.canSeeCost())
-                .orElseThrow(() -> BizException.of(ResultCode.NOT_FOUND, "销售单不存在"));
+        return requireOwnOrder(orderNo, op, false);
     }
 
     public List<SaleOrder> list(LocalDate date, int page, int size) {
@@ -384,8 +398,7 @@ public class SaleAppService {
      */
     public Receipt receipt(String orderNo) {
         Operator op = requireOperator();
-        SaleOrder order = saleRepository.findByNo(orderNo, op.canSeeCost())
-                .orElseThrow(() -> BizException.of(ResultCode.NOT_FOUND, "销售单不存在"));
+        SaleOrder order = requireOwnOrder(orderNo, op, false);
         List<ReceiptLine> lines = order.items().stream()
                 .map(i -> new ReceiptLine(i.spuName(), i.spuNo(), i.size(), i.color(), i.qty(),
                         i.tagPrice(), i.actualPrice(), i.lineActualAmount()))
@@ -393,6 +406,22 @@ public class SaleAppService {
         return new Receipt(order.orderNo(), order.operatorName(), order.checkoutTime(), lines,
                 order.totalQty(), order.tagAmount(), order.discountAmount(), order.receivedAmount(),
                 order.payType(), order.customerName(), order.remark());
+    }
+
+    private SaleOrder requireOwnOrder(String orderNo, Operator op, boolean lock) {
+        if (lock) saleRepository.lock(orderNo);
+        return saleRepository.findByNo(orderNo, lock || op.canSeeCost())
+                .filter(o -> op.isOwner() || o.operatorId().equals(op.id()))
+                .orElseThrow(() -> BizException.of(ResultCode.NOT_FOUND, "销售单不存在"));
+    }
+
+    private AddResult replay(String orderNo, SkuView sku, int qty, Operator op, StockFlow flow) {
+        if (!orderNo.equals(flow.bizNo()) || !sku.id().equals(flow.skuId()) || qty != flow.quantity()
+                || !op.id().equals(flow.operatorId()) || flow.status() != 1) {
+            throw BizException.of(ResultCode.CONFLICT, "扫码令牌与当前单据或商品不匹配");
+        }
+        return new AddResult(orderNo, flow.skuId(), flow.spuNo(), flow.spuName(), flow.size(), flow.color(),
+                qty, flow.afterQty(), true, flow.flowNo(), "该次扫码已处理，未重复扣减");
     }
 
     private Operator requireOperator() {

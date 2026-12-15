@@ -12,6 +12,8 @@ public interface FlowRepository {
 
     long append(StockFlow flow);
 
+    Optional<java.math.BigDecimal> latestInboundCost(long skuId, long warehouseId);
+
     Optional<StockFlow> findByFlowNo(String flowNo);
 
     Optional<StockFlow> findByScanToken(String scanToken);

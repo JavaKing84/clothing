@@ -1,5 +1,7 @@
 package com.yilian.clothing.domain.model;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -14,6 +16,7 @@ import java.util.List;
  * <p>Q42「累计件数」= totalQty，是 item 的 qty 之和，但**存在单头冗余字段**：
  * 顶部计数每秒刷新，如果每次都 SUM 明细，扫码高峰会把 CPU 打在这个 SUM 上。</p>
  */
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public record InboundOrder(
         Long id,
         String orderNo,
@@ -38,6 +41,13 @@ public record InboundOrder(
         return DRAFT.equals(status);
     }
 
+    public InboundOrder withoutCost() {
+        return new InboundOrder(id, orderNo, warehouseId, supplierId, supplierName, operatorId, operatorName,
+                status, totalQty, null, remark, submitTime, createTime, items.stream()
+                .map(i -> new Item(i.id(), i.barcode(), i.skuId(), i.qty(), null,
+                        i.spuNo(), i.spuName(), i.size(), i.color())).toList());
+    }
+
     public InboundOrder withItems(List<Item> newItems) {
         int qty = newItems.stream().mapToInt(Item::qty).sum();
         BigDecimal cost = newItems.stream()
@@ -55,6 +65,7 @@ public record InboundOrder(
      * @param barcode       扫到的原始码（Q41 同单同码唯一）
      * @param purchasePrice 进货价快照：进价会变，已入库的历史不能跟着变
      */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Item(Long id, String barcode, Long skuId, int qty, BigDecimal purchasePrice,
                        String spuNo, String spuName, String size, String color) {
     }

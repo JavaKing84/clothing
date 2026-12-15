@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+**/node_modules/
+**/dist/
+backend/target/
+frontend/android/.gradle/
+*.jks
+*.keystore
+*.p12
+*.sql.gz
+.DS_Store
+
+frontend/ios/App/CapApp-SPM/symlinks/

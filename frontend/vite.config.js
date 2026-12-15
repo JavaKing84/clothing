@@ -10,8 +10,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': { target: process.env.VITE_PROXY || 'http://127.0.0.1:18080', changeOrigin: true },
-      '/actuator': { target: process.env.VITE_PROXY || 'http://127.0.0.1:18080', changeOrigin: true },
+      '/api': { target: process.env.VITE_PROXY || 'http://127.0.0.1:18080', changeOrigin: false },
+      '/actuator': { target: process.env.VITE_PROXY || 'http://127.0.0.1:18080', changeOrigin: false },
     },
   },
   build: { outDir: 'dist', sourcemap: false },

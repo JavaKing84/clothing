@@ -2,7 +2,6 @@ package com.yilian.clothing.infrastructure.persistence;
 
 import com.yilian.clothing.domain.model.InboundOrder;
 import com.yilian.clothing.domain.repository.InboundRepository;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -78,9 +77,15 @@ public class InboundRepositoryImpl extends JdbcSupport implements InboundReposit
     }
 
     @Override
-    public List<InboundOrder> list(int limit, int offset) {
-        List<InboundOrder> headers = queryList(HEADER_SQL + " ORDER BY o.create_time DESC LIMIT ? OFFSET ?",
-                HEADER, limit, offset);
+    public void lock(String orderNo) {
+        queryOne("SELECT id FROM biz_inbound_order WHERE order_no = ? FOR UPDATE", (rs, i) -> rs.getLong(1), orderNo);
+    }
+
+    @Override
+    public List<InboundOrder> list(int limit, int offset, Long operatorId) {
+        String suffix = " ORDER BY o.create_time DESC LIMIT ? OFFSET ?";
+        List<InboundOrder> headers = operatorId == null ? queryList(HEADER_SQL + suffix, HEADER, limit, offset)
+                : queryList(HEADER_SQL + " WHERE o.operator_id = ?" + suffix, HEADER, operatorId, limit, offset);
         return headers.stream()
                 .map(h -> new InboundOrder(h.id(), h.orderNo(), h.warehouseId(), h.supplierId(), h.supplierName(),
                         h.operatorId(), h.operatorName(), h.status(), h.totalQty(), h.totalCost(), h.remark(),
@@ -90,17 +95,6 @@ public class InboundRepositoryImpl extends JdbcSupport implements InboundReposit
 
     @Override
     public boolean appendItem(long orderId, String barcode, long skuId, int qty, BigDecimal purchasePrice) {
-        // 先尝试更新已有行（同单同码再扫 = 累加数量）
-        int updated = update("""
-                        UPDATE biz_inbound_order_item 
-                        SET qty = qty + ?, purchase_price = ?
-                        WHERE order_id = ? AND barcode = ?
-                        """,
-                qty, purchasePrice, orderId, barcode);
-        if (updated > 0) {
-            return false; // 已有行，数量已累加
-        }
-        // 没有已有行，插入新行
         insert("""
                         INSERT INTO biz_inbound_order_item (order_id, barcode, sku_id, qty, purchase_price)
                         VALUES (?, ?, ?, ?, ?)
@@ -111,16 +105,13 @@ public class InboundRepositoryImpl extends JdbcSupport implements InboundReposit
 
     @Override
     public Optional<String> deleteLastItem(long orderId) {
-        Optional<String> last = queryOne("""
-                        SELECT barcode FROM biz_inbound_order_item
+        record Scan(long id, String barcode) {}
+        var last = queryOne("""
+                        SELECT id, barcode FROM biz_inbound_order_item
                         WHERE order_id = ? ORDER BY id DESC LIMIT 1
-                        """,
-                (rs, i) -> rs.getString(1), orderId);
-        last.ifPresent(barcode -> update("""
-                        DELETE FROM biz_inbound_order_item
-                        WHERE order_id = ? AND barcode = ?
-                        """, orderId, barcode));
-        return last;
+                        """, (rs, i) -> new Scan(rs.getLong(1), rs.getString(2)), orderId);
+        last.ifPresent(scan -> update("DELETE FROM biz_inbound_order_item WHERE id = ?", scan.id()));
+        return last.map(Scan::barcode);
     }
 
     @Override

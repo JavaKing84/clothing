@@ -23,10 +23,10 @@ public class OpenApiConfig {
         final String scheme = "bearerAuth";
         return new OpenAPI()
                 .info(new Info()
-                        .title("衣恋时尚女装 · 扫码出入库系统 API")
+                        .title("服装门店 · 扫码出入库系统 API")
                         .version("1.0.0")
                         .description("""
-                                业务真源：《衣恋-76题需求答卷》。
+                                业务真源：《门店需求调研》。
                                 响应统一为 {code,msg,data,traceId}；1001=库存不足(409)，2003=条码无法识别(404)。
                                 并发不覆盖：行锁 + 原子增量 + 幂等令牌（见 Decision_Log ADR-04）。
                                 """)

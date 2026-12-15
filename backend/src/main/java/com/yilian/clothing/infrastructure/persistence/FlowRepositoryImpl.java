@@ -56,6 +56,16 @@ public class FlowRepositoryImpl extends JdbcSupport implements FlowRepository {
     );
 
     @Override
+    public Optional<java.math.BigDecimal> latestInboundCost(long skuId, long warehouseId) {
+        return queryOne("""
+                SELECT purchase_price FROM inv_stock_flow
+                WHERE sku_id = ? AND warehouse_id = ? AND flow_type = 1 AND status = 1
+                    AND purchase_price IS NOT NULL
+                ORDER BY id DESC LIMIT 1
+                """, (rs, i) -> rs.getBigDecimal(1), skuId, warehouseId);
+    }
+
+    @Override
     public long append(StockFlow f) {
         return insert("""
                         INSERT INTO inv_stock_flow (flow_no, flow_type, sku_id, spu_id, spu_no, spu_name, size, color,

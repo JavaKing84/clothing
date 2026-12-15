@@ -38,16 +38,14 @@ public class SyncController {
     @PostMapping("/batch")
     @RequirePermission(Permission.SALE_CREATE)
     public Result<ReconcileBatch> batch(@Valid @RequestBody SyncRequest request) {
-        List<SyncAppService.Item> items = request.items().stream()
-                .map(i -> new SyncAppService.Item(i.clientToken(), i.deviceSeq(), i.barcode(),
-                        i.scanType(), i.quantity(), request.warehouseId()))
-                .toList();
-        return Result.ok(syncAppService.batch(new SyncAppService.Cmd(request.batchNo(),
-                request.deviceId(), request.warehouseId(), items)));
+        // 旧版本只保存条码，不含原店员、实收和支付信息，禁止写入正式账本。
+        throw com.yilian.clothing.common.BizException.of(com.yilian.clothing.common.ResultCode.CONFLICT,
+                "旧版离线记录需人工核对，请升级并使用整单补传");
     }
 
     @Operation(summary = "批次结果回查")
     @GetMapping("/batches/{batchNo}")
+    @RequirePermission(Permission.USER_MANAGE)
     public Result<ReconcileBatch> detail(@PathVariable String batchNo) {
         return Result.ok(syncAppService.batchDetail(batchNo));
     }

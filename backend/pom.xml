@@ -15,7 +15,7 @@
     <artifactId>clothing</artifactId>
     <version>1.0.0</version>
     <name>yilian-clothing</name>
-    <description>衣恋时尚女装 · 扫码出入库系统（Spring Boot 3 + Java 21 + DDD 四层）</description>
+    <description>服装门店 · 扫码出入库系统（Spring Boot 3 + Java 21 + DDD 四层）</description>
 
     <properties>
         <java.version>21</java.version>

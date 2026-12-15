@@ -30,16 +30,25 @@ public class SupportRepositoryImpl extends JdbcSupport implements SupportReposit
 
     @Override
     public Optional<UserAccount> findUserByPhone(String phone) {
+        return findUser("u.phone = ?", phone);
+    }
+
+    @Override
+    public Optional<UserAccount> findUserById(long id) {
+        return findUser("u.id = ?", id);
+    }
+
+    private Optional<UserAccount> findUser(String condition, Object value) {
         return queryOne("""
                         SELECT u.id, u.phone, u.password, u.nickname, u.role, u.shop_id, u.status,
                                s.shop_name, s.address
                         FROM sys_user u JOIN sys_shop s ON s.id = u.shop_id
-                        WHERE u.phone = ? AND u.del_flag = 0
-                        """,
+                        WHERE u.del_flag = 0 AND s.status = 1 AND
+                        """ + condition,
                 (rs, i) -> new UserAccount(rs.getLong("id"), rs.getString("phone"), rs.getString("password"),
                         rs.getString("nickname"), Role.of(rs.getString("role")), rs.getLong("shop_id"),
                         rs.getInt("status"), rs.getString("shop_name"), rs.getString("address")),
-                phone);
+                value);
     }
 
     @Override

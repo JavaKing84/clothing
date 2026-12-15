@@ -47,7 +47,7 @@ public class InboundController {
                 request.warehouseId(), request.supplierId(), request.remark(), items)));
     }
 
-    @Operation(summary = "扫一件加入入库单（Q41 同单同码不重复计数）")
+    @Operation(summary = "录入一次扫码（可录一件或整箱数量）")
     @PostMapping("/orders/{orderNo}/items")
     @RequirePermission(Permission.INBOUND_CREATE)
     public Result<InboundAppService.AddResult> addItem(@PathVariable String orderNo,

@@ -1,8 +1,9 @@
 # Stage 2/3 交付报告 —— Java 后端（Spring Boot 3 + Java 21 + DDD 四层）
 
-> 项目：衣恋时尚女装 · 扫码出入库系统（Java 独立实现）
+> 历史开发记录。当前部署和验收以 [升级与门店验收](Upgrade_and_Acceptance.md) 为准。
+> 项目：服装门店 · 扫码出入库系统（Java 独立实现）
 > 物理路径：`D:\!javaproject\clothing`
-> 业务真源：`C:/Users/26808/Desktop/衣恋-76题需求答卷（原始粘贴全文）.txt`（76 题）
+> 业务真源：`C:/Users/26808/Desktop/门店需求调研（原始粘贴全文）.txt`（76 题）
 > 本报告所有"执行结果"均为**本次交付时真实运行**的输出，未做任何修饰。
 
 ---
@@ -297,7 +298,7 @@ docker exec yilian-java-mysql mysql -uroot -proot123 -N \
 | 前端打印视图 | Q64 | 小票**数据**接口 `GET /sales/orders/{no}/receipt` 已就绪；`@media print` 样式未写 | 店主点"打印"只能看到页面，无专用小票排版 | 加 `Receipt.vue` + 打印样式表 |
 | 进货单/盘点表打印 | Q64 | 只提供数据结构 | 同上 | 同上 |
 | 微信公众号 OAuth | Q65 | H5 可挂公众号菜单在微信内打开；**未接入网页授权取 openid** | 无法按微信身份免密登录 | 接 `snsapi_base` 映射到 `sys_user` |
-| 城市字段 | Q4 | 仅作调研信息（云南临沧），不入库 | 无 | 跨城经营时加 `sys_shop.city` |
+| 城市字段 | Q4 | 仅作调研信息，不入库 | 无 | 跨城经营时加 `sys_shop.city` |
 | 库存页扫码定位 | Q51 | 后端 `GET /stock/resolve/{barcode}` 已有；页面仍是"输入货号搜" | 体验略差 | 复用 Sale 页扫码框 |
 | 流水页冲正按钮 | Q62 | 后端 `POST /ledger/{flowNo}/reverse` 已有；前端只读列表 | 需用 Swagger 冲正 | 加按钮 + 二次确认 |
 | 宿主机 mvn 环境 | — | `JAVA_HOME` 指向不存在的 `D:\javaproject\jdk`；本机直接用 `mvn` 会失败 | 不影响交付（容器内构建/测试全部通过） | 修 `JAVA_HOME` 或统一走容器 |

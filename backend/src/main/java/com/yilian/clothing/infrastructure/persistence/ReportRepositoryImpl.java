@@ -38,19 +38,17 @@ public class ReportRepositoryImpl extends JdbcSupport implements ReportRepositor
         LocalDateTime monthStart = date.withDayOfMonth(1).atStartOfDay();
         LocalDateTime nextDay = date.plusDays(1).atStartOfDay();
 
-        // 一条 SQL 出today/week/month 三个口径：三次往返在手机弱网下就是 3 倍延迟。
-        // 参数顺序必须与 SQL 里的 ? 一一对应——注意 month_amount 用的是全表 SUM，
-        // 没有占位符，这里就不能多塞一个 monthStart（多一个参数 MySQL 直接报
-        // "Parameter index out of range"，而报错信息不会告诉你是哪个参数多的）。
-        Object[] args = {dayStart, dayStart, dayStart, weekStart, dayStart, warehouseId, monthStart, nextDay};
+        LocalDateTime rangeStart = weekStart.isBefore(monthStart) ? weekStart : monthStart;
+        Object[] args = {dayStart, dayStart, dayStart, weekStart, monthStart, dayStart, warehouseId, rangeStart, nextDay};
         ReportViews.Overview base = queryOne("""
                         SELECT COALESCE(SUM(CASE WHEN create_time >= ? THEN sale_price ELSE 0 END), 0)          AS today_amount,
                                COALESCE(SUM(CASE WHEN create_time >= ? AND flow_type = 2 THEN quantity ELSE 0 END), 0) AS today_qty,
                                COUNT(DISTINCT CASE WHEN create_time >= ? AND flow_type = 2 THEN biz_no END)     AS today_orders,
                                COALESCE(SUM(CASE WHEN create_time >= ? THEN sale_price ELSE 0 END), 0)          AS week_amount,
-                               COALESCE(SUM(sale_price), 0)                                                     AS month_amount,
+                               COALESCE(SUM(CASE WHEN create_time >= ? THEN sale_price ELSE 0 END), 0)         AS month_amount,
                                COALESCE(SUM(CASE WHEN create_time >= ?
-                                   THEN sale_price - COALESCE(purchase_price, 0) * quantity ELSE 0 END), 0)      AS today_profit
+                                   THEN COALESCE(sale_price, 0) - CASE WHEN flow_type = 7 THEN -1 ELSE 1 END
+                                   * COALESCE(purchase_price, 0) * quantity ELSE 0 END), 0)      AS today_profit
                         FROM inv_stock_flow
                         WHERE warehouse_id = ? AND flow_type IN (2, 7, 8) AND status = 1
                           AND create_time >= ? AND create_time < ?
@@ -113,7 +111,7 @@ public class ReportRepositoryImpl extends JdbcSupport implements ReportRepositor
                                  JOIN inv_sku_stock st ON st.sku_id = k.id AND st.warehouse_id = ? AND st.del_flag = 0
                                  LEFT JOIN (SELECT spu_id, SUM(quantity) AS qty
                                             FROM inv_stock_flow
-                                            WHERE flow_type = 2 AND status = 1 AND create_time >= ?
+                                            WHERE flow_type = 2 AND status = 1 AND warehouse_id = ? AND create_time >= ?
                                             GROUP BY spu_id) sold ON sold.spu_id = s.id
                         WHERE s.del_flag = 0
                         GROUP BY s.id, s.spu_no, s.spu_name
@@ -123,7 +121,7 @@ public class ReportRepositoryImpl extends JdbcSupport implements ReportRepositor
                         """,
                 (rs, i) -> new ReportViews.Rank(rs.getString("spu_no"), rs.getString("spu_name"),
                         rs.getInt("sold_qty"), BigDecimal.valueOf(rs.getInt("stock_qty"))),
-                warehouseId, since, limit);
+                warehouseId, warehouseId, since, limit);
     }
 
     @Override
@@ -131,9 +129,9 @@ public class ReportRepositoryImpl extends JdbcSupport implements ReportRepositor
                                                   boolean withProfit) {
         return queryList("""
                         SELECT sup.supplier_name AS name,
-                               SUM(f.quantity) AS qty,
+                               SUM(CASE WHEN f.flow_type = 7 THEN -f.quantity ELSE f.quantity END) AS qty,
                                COALESCE(SUM(f.sale_price), 0) AS amount,
-                               COALESCE(SUM(f.sale_price - COALESCE(f.purchase_price, 0) * f.quantity), 0) AS profit
+                               COALESCE(SUM(COALESCE(f.sale_price, 0) - CASE WHEN f.flow_type = 7 THEN -1 ELSE 1 END * COALESCE(f.purchase_price, 0) * f.quantity), 0) AS profit
                         FROM inv_stock_flow f
                                  JOIN cat_spu s ON s.id = f.spu_id
                                  JOIN cat_supplier sup ON sup.id = s.supplier_id
@@ -157,13 +155,13 @@ public class ReportRepositoryImpl extends JdbcSupport implements ReportRepositor
         }
         return queryList("""
                         SELECT f.operator_name AS name,
-                               SUM(f.quantity) AS qty,
+                               SUM(CASE WHEN f.flow_type = 7 THEN -f.quantity ELSE f.quantity END) AS qty,
                                COALESCE(SUM(f.sale_price), 0) AS amount,
-                               COALESCE(SUM(f.sale_price - COALESCE(f.purchase_price, 0) * f.quantity), 0) AS profit
+                               COALESCE(SUM(COALESCE(f.sale_price, 0) - CASE WHEN f.flow_type = 7 THEN -1 ELSE 1 END * COALESCE(f.purchase_price, 0) * f.quantity), 0) AS profit
                         FROM inv_stock_flow f
                         WHERE f.warehouse_id = ? AND f.flow_type IN (2, 7, 8) AND f.status = 1
                           AND f.create_time >= ? AND f.create_time < ?
-                        """ + extra + """
+                        """ + extra + "\n" + """
                         GROUP BY f.operator_id, f.operator_name
                         ORDER BY amount DESC
                         """,
@@ -176,8 +174,8 @@ public class ReportRepositoryImpl extends JdbcSupport implements ReportRepositor
     public ReportViews.ProfitSummary profit(long warehouseId, LocalDate from, LocalDate to) {
         return queryOne("""
                         SELECT COALESCE(SUM(sale_price), 0) AS revenue,
-                               COALESCE(SUM(COALESCE(purchase_price, 0) * quantity), 0) AS cost,
-                               COALESCE(SUM(sale_price - COALESCE(purchase_price, 0) * quantity), 0) AS gross,
+                               COALESCE(SUM(CASE WHEN flow_type = 7 THEN -1 ELSE 1 END * COALESCE(purchase_price, 0) * quantity), 0) AS cost,
+                               COALESCE(SUM(COALESCE(sale_price, 0) - CASE WHEN flow_type = 7 THEN -1 ELSE 1 END * COALESCE(purchase_price, 0) * quantity), 0) AS gross,
                                COALESCE(SUM(CASE WHEN flow_type = 2 THEN quantity ELSE -quantity END), 0) AS qty
                         FROM inv_stock_flow
                         WHERE warehouse_id = ? AND flow_type IN (2, 7, 8) AND status = 1

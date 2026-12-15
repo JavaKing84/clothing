@@ -1,10 +1,10 @@
 # 前端：Node 构建 → Nginx 托管静态资源
-ARG REGISTRY=docker.m.daocloud.io
+ARG REGISTRY=docker.io
 FROM ${REGISTRY}/library/node:22-alpine AS build
 WORKDIR /web
-COPY package.json ./
+COPY package.json package-lock.json ./
 # 依赖层缓存：只改业务代码时不会重装 node_modules
-RUN npm install --no-audit --no-fund
+RUN npm ci --no-audit --no-fund
 COPY . .
 RUN npm run build
 

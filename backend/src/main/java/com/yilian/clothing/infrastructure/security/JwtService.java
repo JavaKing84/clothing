@@ -32,7 +32,11 @@ public class JwtService {
 
     public JwtService(@Value("${app.jwt.secret}") String secret,
                       @Value("${app.jwt.ttl-seconds}") long ttlSeconds) {
-        this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        byte[] bytes = secret.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length < 32 || secret.chars().distinct().count() < 12) {
+            throw new IllegalStateException("JWT_SECRET 需使用至少 32 字节的随机密钥");
+        }
+        this.key = Keys.hmacShaKeyFor(bytes);
         this.ttlSeconds = ttlSeconds;
     }
 

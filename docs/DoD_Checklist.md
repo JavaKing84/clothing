@@ -1,5 +1,6 @@
 # Stage 5 · DoD 验收清单（Java 版）
 
+> 历史开发记录。当前部署和验收以 [升级与门店验收](Upgrade_and_Acceptance.md) 为准。
 > 验收对象：`D:\!javaproject\clothing`
 > 验收方式：**逐条执行命令 → 粘贴真实输出 → 判定 PASS/FAIL**。任何一条没有真实输出就不写 PASS。
 > 验收时间：2026-10-29（容器 `docker ps` 中 5 个 `yilian-java-*` 均 Healthy）
@@ -86,7 +87,7 @@ curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:18081/doc            # �
 ```
 openapi.json -> 200
 paths 48
-title 衣恋时尚女装 · 扫码出入库系统 API
+title 服装门店 · 扫码出入库系统 API
 securitySchemes ['bearerAuth']
 sample ['/api/v1/sales/orders/{orderNo}/items', '/api/v1/inbound/orders/{orderNo}/items', '/api/v1/sales/orders/{orderNo}/items/{itemId}']
 ```

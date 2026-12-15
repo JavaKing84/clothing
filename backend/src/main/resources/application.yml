@@ -25,7 +25,7 @@ spring:
       leak-detection-threshold: 20000
   flyway:
     enabled: true
-    baseline-on-migrate: true
+    baseline-on-migrate: false
     locations: classpath:db/migration
   data:
     redis:
@@ -52,9 +52,10 @@ spring:
           initial-interval: 500ms
 
 app:
+  bootstrap:
+    accounts: "${BOOTSTRAP_ACCOUNTS:[]}"
   jwt:
-    # 生产必须从环境变量注入；下面是开发默认值，长度必须 >= 32 字节（HS256）
-    secret: ${JWT_SECRET:yilian-clothing-dev-secret-key-please-change-in-production}
+    secret: ${JWT_SECRET:}
     ttl-seconds: 86400
   security:
     # 登录失败锁定：5 次 / 10 分钟
@@ -84,7 +85,7 @@ management:
         include: health,info,metrics
   endpoint:
     health:
-      show-details: always
+      show-details: never
 
 logging:
   pattern:

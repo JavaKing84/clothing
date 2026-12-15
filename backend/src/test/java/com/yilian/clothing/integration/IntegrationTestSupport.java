@@ -22,7 +22,13 @@ import java.time.Duration;
  * <p>HTTP 客户端用 JDK 自带的 {@link HttpClient} 而不是 TestRestTemplate：
  * 它线程安全、无连接池握手差异，30 个线程打进去测的是数据库的并发，不是客户端的排队。</p>
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "app.bootstrap.enabled=false",
+        "spring.rabbitmq.listener.simple.auto-startup=false",
+        "app.outbox.dispatch-enabled=false",
+        "app.jwt.secret=integration-test-key-not-for-use-in-production-001"
+})
+@org.springframework.test.context.jdbc.Sql("/fixtures.sql")
 abstract class IntegrationTestSupport {
 
     /** 种子数据里真实存在、带进价的一条：货号 W26-1003 深蓝 L（进价 78） */

@@ -1,6 +1,7 @@
 # 需求追踪矩阵（Requirement Trace Matrix）· Java 版
 
-> 业务真源：`衣恋-76题需求答卷（原始粘贴全文）.txt`（76 题，店主 2026/10/10 提交）
+> 历史开发记录。当前部署和验收以 [升级与门店验收](Upgrade_and_Acceptance.md) 为准。
+> 业务真源：`门店需求调研（原始粘贴全文）.txt`（76 题，店主 2026/10/10 提交）
 > 原则：**每一条需求都能指到一处代码 + 一条可执行证据**。没有证据的不写"已实现"。
 > 证据类型：`IT` = 集成测试（真 HTTP + 真 MySQL）、`UT` = 单元测试、`ANS` = 端到端验收脚本、
 > `实测` = 本次交付时的真实响应片段。
@@ -10,7 +11,7 @@
 | Q | 需求要点 | 实现位置 | 证据 |
 |---|---|---|---|
 | 1–3 | 称呼/联系方式/身份 | `cat_*` 之外的 `sys_user(nickname,phone,role)`；`DemoSeeder` 灌 4 个账号 | `PermissionIT.permissionCodesDifferByRole`（店主/店员权限数 15/9） |
-| 4 | 城市（云南临沧） | 调研信息，不进业务表；时区固定 `Asia/Shanghai` | `application.yml` 时区、容器 `TZ`；实测日报按自然日切分 |
+| 4 | 城市 | 调研信息，不进业务表；时区固定 `Asia/Shanghai` | `application.yml` 时区、容器 `TZ`；实测日报按自然日切分 |
 | 5 | 500–2000 件库存 | 容量按 200 行矩阵设计（6 款×11 SKU 实测） | 实测 `/stock/matrix` 8.9–11 ms（DoD 3 s 内） |
 | 6 | 3–5 人使用 | 用户表 + 角色；每角色独立权限码 | `sys_role_permission`；`AuthAppService.login` |
 

@@ -3,7 +3,7 @@ package com.yilian.clothing.infrastructure.security;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yilian.clothing.common.ResultCode;
 import com.yilian.clothing.domain.model.Operator;
-import com.yilian.clothing.domain.model.Role;
+import io.jsonwebtoken.JwtException;
 import com.yilian.clothing.domain.repository.SupportRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -32,11 +32,6 @@ import java.util.Set;
 @Component
 public class JwtAuthFilter extends OncePerRequestFilter {
 
-    private static final String[] PUBLIC_PREFIXES = {
-            "/api/v1/auth/login", "/actuator", "/doc", "/swagger-ui", "/v3/api-docs",
-            "/openapi.json", "/error", "/assets", "/favicon"
-    };
-
     private final JwtService jwtService;
     private final SupportRepository supportRepository;
     private final ObjectMapper objectMapper;
@@ -52,14 +47,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
             return true;
         }
-        String path = request.getRequestURI();
-        for (String prefix : PUBLIC_PREFIXES) {
-            if (path.startsWith(prefix)) {
-                return true;
-            }
-        }
-        // 单端口演示时前端静态资源（/、/index.html、/login 等 hash 路由）也要放行
-        return !path.startsWith("/api/");
+        String path = request.getServletPath();
+        return !path.startsWith("/api/") || ("POST".equals(request.getMethod())
+                && "/api/v1/auth/login".equals(path));
     }
 
     @Override
@@ -70,20 +60,22 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             writeUnauthorized(response, ResultCode.UNAUTHORIZED);
             return;
         }
+        final long userId;
         try {
-            var claims = jwtService.parse(header.substring(7));
-            long userId = Long.parseLong(claims.getSubject());
-            Role role = Role.of(claims.get("role", String.class));
-            Set<String> perms = supportRepository.findPermissions(role.name());
-            Operator operator = new Operator(userId, claims.get("phone", String.class),
-                    claims.get("nickname", String.class), role,
-                    claims.get("shopId", Number.class).longValue(), perms);
-            AuthContext.set(operator);
-            chain.doFilter(request, response);
-        } catch (Exception e) {
-            // 过期、伪造、格式错误统一 401：不告诉攻击者是"签名不对"还是"过期"，
-            // 避免为爆破提供信息
+            userId = Long.parseLong(jwtService.parse(header.substring(7)).getSubject());
+        } catch (JwtException | IllegalArgumentException invalidToken) {
             writeUnauthorized(response, ResultCode.UNAUTHORIZED);
+            return;
+        }
+        var user = supportRepository.findUserById(userId).filter(u -> u.enabled()).orElse(null);
+        if (user == null) {
+            writeUnauthorized(response, ResultCode.UNAUTHORIZED);
+            return;
+        }
+        Set<String> perms = supportRepository.findPermissions(user.role().name());
+        try {
+            AuthContext.set(new Operator(user.id(), user.phone(), user.nickname(), user.role(), user.shopId(), perms));
+            chain.doFilter(request, response);
         } finally {
             AuthContext.clear();
         }

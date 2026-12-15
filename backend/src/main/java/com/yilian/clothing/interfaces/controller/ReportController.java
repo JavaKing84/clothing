@@ -103,6 +103,7 @@ public class ReportController {
             @RequestParam(defaultValue = "1") long warehouseId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        type = java.util.Set.of("stock", "sales", "ledger").contains(type) ? type : "sales";
         byte[] bytes = reportAppService.export(type, warehouseId, from, to);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + type + "-report.xlsx\"")

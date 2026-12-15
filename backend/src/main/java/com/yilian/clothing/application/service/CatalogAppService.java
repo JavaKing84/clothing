@@ -148,6 +148,16 @@ public class CatalogAppService {
                 parsed.plainBarcode());
     }
 
+    @Transactional
+    public void bindBarcode(long skuId, String barcode) {
+        catalogRepository.findSkuById(skuId, false).orElseThrow(() -> BizException.of(ResultCode.SKU_NOT_FOUND));
+        try {
+            catalogRepository.insertBarcode(barcode.strip(), skuId, 1);
+        } catch (org.springframework.dao.DuplicateKeyException duplicate) {
+            throw BizException.of(ResultCode.CONFLICT, "该条码已经绑定，请检查颜色及尺码");
+        }
+    }
+
     private SkuView matchByParsed(BarcodeParser.Parsed parsed) {
         if (parsed.size() == null || parsed.color() == null) {
             return null;

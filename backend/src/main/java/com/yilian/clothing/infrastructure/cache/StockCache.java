@@ -3,6 +3,8 @@ package com.yilian.clothing.infrastructure.cache;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Duration;
 import java.util.Optional;
@@ -33,18 +35,35 @@ public class StockCache {
     }
 
     public long generation() {
-        String v = redis.opsForValue().get(GEN_KEY);
-        if (v == null) {
-            // setIfAbsent 而不是 set：并发时不要互相覆盖代际号
-            redis.opsForValue().setIfAbsent(GEN_KEY, "1");
-            return 1L;
+        try {
+            String v = redis.opsForValue().get(GEN_KEY);
+            if (v == null) {
+                redis.opsForValue().setIfAbsent(GEN_KEY, Long.toString(System.currentTimeMillis()));
+                v = redis.opsForValue().get(GEN_KEY);
+            }
+            return Long.parseLong(v);
+        } catch (RuntimeException ignored) {
+            // 无法读取代际时使用绝不命中旧缓存的键，回退数据库。
+            return -System.nanoTime();
         }
-        return Long.parseLong(v);
     }
 
     /** 库存写操作后调用。一次 INCR = 全站库存缓存失效。 */
     public void bumpGeneration() {
-        redis.opsForValue().increment(GEN_KEY);
+        Runnable invalidate = () -> {
+            try {
+                redis.opsForValue().increment(GEN_KEY);
+            } catch (RuntimeException ignored) {
+                // 缓存故障不能让已经提交的写操作误报失败。
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { invalidate.run(); }
+            });
+        } else {
+            invalidate.run();
+        }
     }
 
     public String matrixKey(long warehouseId, String filterSignature) {

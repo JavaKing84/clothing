@@ -15,11 +15,12 @@ public interface InboundRepository {
 
     Optional<InboundOrder> findById(long id);
 
-    List<InboundOrder> list(int limit, int offset);
+    void lock(String orderNo);
+
+    List<InboundOrder> list(int limit, int offset, Long operatorId);
 
     /**
-     * 追加明细。同单同码再扫时累加数量（不再阻止重复）。
-     * 返回 true 表示新插入一行，false 表示已有行数量已累加。
+     * 追加一次主动扫码明细；同码再次扫描是另一条，支持按次撤销。
      */
     boolean appendItem(long orderId, String barcode, long skuId, int qty, java.math.BigDecimal purchasePrice);
 

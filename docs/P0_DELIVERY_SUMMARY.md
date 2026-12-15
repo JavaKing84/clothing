@@ -1,5 +1,6 @@
-# 衣恋女装 · 扫码出入库系统 — P0 交付总结
+# 服装店 · 扫码出入库系统 — P0 交付总结
 
+> 历史开发记录。当前部署和验收以 [升级与门店验收](Upgrade_and_Acceptance.md) 为准。
 **交付日期**: 2026-12-15  
 **项目路径**: `/home/user/Dev/Workspaces/AI/JavaKing84-clothing-ee342ba/`  
 **仓库**: https://github.com/JavaKing84/clothing (develop 分支)

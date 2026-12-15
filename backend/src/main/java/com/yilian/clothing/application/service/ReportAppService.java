@@ -37,19 +37,23 @@ public class ReportAppService {
 
     public ReportViews.Overview overview(long warehouseId, LocalDate date) {
         Operator op = operator();
+        requireOwner();
         return reportRepository.overview(warehouseId, date == null ? LocalDate.now() : date,
                 op.can(Permission.REPORT_PROFIT_READ));
     }
 
     public List<ReportViews.Rank> ranking(long warehouseId, LocalDate from, LocalDate to, String dim, int limit) {
+        requireOwner();
         return reportRepository.ranking(warehouseId, orDefault(from), orDefault(to), dim, limit <= 0 ? 10 : limit);
     }
 
     public List<ReportViews.Rank> slowMoving(long warehouseId, int days, int limit) {
+        requireOwner();
         return reportRepository.slowMoving(warehouseId, days <= 0 ? 30 : days, limit <= 0 ? 20 : limit);
     }
 
     public List<ReportViews.NamedStat> bySupplier(long warehouseId, LocalDate from, LocalDate to) {
+        requireOwner();
         return reportRepository.bySupplier(warehouseId, orDefault(from), orDefault(to),
                 operator().can(Permission.REPORT_PROFIT_READ));
     }
@@ -71,6 +75,7 @@ public class ReportAppService {
     }
 
     public List<ReportViews.TrendPoint> trend(long warehouseId, LocalDate from, LocalDate to) {
+        requireOwner();
         return reportRepository.trend(warehouseId, orDefault(from).minusDays(6), orDefault(to));
     }
 
@@ -79,6 +84,7 @@ public class ReportAppService {
         Operator op = operator();
         boolean withCost = op.canSeeCost();
         String safeType = List.of("sales", "stock", "ledger").contains(type) ? type : "sales";
+        if (!"stock".equals(safeType)) requireOwner();
         List<List<Object>> rows = reportRepository.exportRows(safeType, warehouseId, from, to, withCost);
 
         try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
@@ -143,6 +149,10 @@ public class ReportAppService {
 
     private LocalDate orDefault(LocalDate d) {
         return d == null ? LocalDate.now() : d;
+    }
+
+    private void requireOwner() {
+        if (!operator().isOwner()) throw BizException.of(ResultCode.FORBIDDEN, "店员可查看自己的销售业绩");
     }
 
     private Operator operator() {

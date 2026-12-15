@@ -12,6 +12,8 @@ public interface SaleRepository {
 
     long insertOrder(String orderNo, long warehouseId, long operatorId, String operatorName, String remark);
 
+    void lock(String orderNo);
+
     Optional<SaleOrder> findByNo(String orderNo, boolean withCost);
 
     Optional<SaleOrder> findById(long id, boolean withCost);

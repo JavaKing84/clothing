@@ -68,11 +68,16 @@ public class SaleRepositoryImpl extends JdbcSupport implements SaleRepository {
     }
 
     @Override
+    public void lock(String orderNo) {
+        queryOne("SELECT id FROM biz_sale_order WHERE order_no = ? FOR UPDATE", (rs, i) -> rs.getLong(1), orderNo);
+    }
+
+    @Override
     public Optional<SaleOrder> findByNo(String orderNo, boolean withCost) {
         return queryOne(HEADER_SQL + " WHERE order_no = ?", HEADER, orderNo)
                 .map(h -> new SaleOrder(h.id(), h.orderNo(), h.warehouseId(), h.operatorId(), h.operatorName(),
                         h.status(), h.totalQty(), h.tagAmount(), h.discountAmount(), h.receivedAmount(),
-                        h.costAmount(), h.payType(), h.customerName(), h.customerPhone(), h.remark(),
+                        withCost ? h.costAmount() : null, h.payType(), h.customerName(), h.customerPhone(), h.remark(),
                         h.checkoutTime(), h.createTime(), items(h.id(), withCost)));
     }
 
@@ -81,7 +86,7 @@ public class SaleRepositoryImpl extends JdbcSupport implements SaleRepository {
         return queryOne(HEADER_SQL + " WHERE id = ?", HEADER, id)
                 .map(h -> new SaleOrder(h.id(), h.orderNo(), h.warehouseId(), h.operatorId(), h.operatorName(),
                         h.status(), h.totalQty(), h.tagAmount(), h.discountAmount(), h.receivedAmount(),
-                        h.costAmount(), h.payType(), h.customerName(), h.customerPhone(), h.remark(),
+                        withCost ? h.costAmount() : null, h.payType(), h.customerName(), h.customerPhone(), h.remark(),
                         h.checkoutTime(), h.createTime(), items(h.id(), withCost)));
     }
 
@@ -92,7 +97,10 @@ public class SaleRepositoryImpl extends JdbcSupport implements SaleRepository {
             sql.append(" AND operator_id = ?");
             List<SaleOrder> rows = queryList(sql + " ORDER BY create_time DESC LIMIT ? OFFSET ?", HEADER,
                     from, to, operatorId, limit, offset);
-            return rows;
+            return rows.stream().map(h -> new SaleOrder(h.id(), h.orderNo(), h.warehouseId(),
+                    h.operatorId(), h.operatorName(), h.status(), h.totalQty(), h.tagAmount(),
+                    h.discountAmount(), h.receivedAmount(), null, h.payType(), h.customerName(),
+                    h.customerPhone(), h.remark(), h.checkoutTime(), h.createTime(), h.items())).toList();
         }
         return queryList(sql + " ORDER BY create_time DESC LIMIT ? OFFSET ?", HEADER, from, to, limit, offset);
     }

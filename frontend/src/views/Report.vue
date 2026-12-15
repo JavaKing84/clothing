@@ -6,6 +6,7 @@ import { toast } from '../toast'
 const props = defineProps({ warehouseId: { type: Number, default: 1 } })
 
 const overview = ref(null)
+const team = ref([])
 const profit = ref(null)
 const profitDenied = ref(false)
 const ranking = ref([])
@@ -17,6 +18,8 @@ const isOwner = computed(() => session.can('report:profit:read'))
 async function load() {
   busy.value = true
   try {
+    team.value = await api.byClerk(props.warehouseId)
+    if (!isOwner.value) return
     overview.value = await api.overview(props.warehouseId)
     ranking.value = await api.ranking(props.warehouseId, dim.value)
     if (isOwner.value) {
@@ -55,7 +58,7 @@ const money = (n) => Number(n || 0).toLocaleString('zh-CN', { minimumFractionDig
 
 <template>
   <div>
-    <div class="cards">
+    <div v-if="isOwner" class="cards">
       <div class="card stat">
         <div class="label">今日营业额</div>
         <div class="value num">¥{{ money(overview?.todayAmount) }}</div>
@@ -82,7 +85,7 @@ const money = (n) => Number(n || 0).toLocaleString('zh-CN', { minimumFractionDig
       </div>
     </div>
 
-    <div class="card table-card">
+    <div v-if="isOwner" class="card table-card">
       <div class="spread head">
         <div>
           <h3>销量排行</h3>
@@ -106,10 +109,10 @@ const money = (n) => Number(n || 0).toLocaleString('zh-CN', { minimumFractionDig
           </tr>
         </thead>
         <tbody>
-          <tr v-for="(r, i) in ranking" :key="r.spuNo">
+          <tr v-for="(r, i) in ranking" :key="r.label">
             <td class="muted">{{ i + 1 }}</td>
-            <td class="mono">{{ r.spuNo }}</td>
-            <td>{{ r.spuName }}</td>
+            <td class="mono">{{ r.label }}</td>
+            <td>{{ r.subLabel }}</td>
             <td class="num" style="text-align: right">{{ r.qty }}</td>
             <td class="num" style="text-align: right">{{ money(r.amount) }}</td>
           </tr>
@@ -120,10 +123,11 @@ const money = (n) => Number(n || 0).toLocaleString('zh-CN', { minimumFractionDig
       </table>
     </div>
 
-    <p v-if="profitDenied" class="muted note">
-      店员账号看不到毛利：后端在<strong>接口层</strong>直接返回 403，在<strong>字段层</strong>把进价留空，
-      在<strong>查询层</strong>根本不 SELECT 成本列——三层都堵死，不存在"前端藏起来"这种假权限。
-    </p>
+    <div class="card stat">
+      <h3>{{ isOwner ? '今日店员业绩' : '今日我的业绩' }}</h3>
+      <p v-if="!team.length" class="muted">暂无业绩</p>
+      <p v-for="row in team" :key="row.name">{{ row.name }} · {{ row.qty }} 件 · ¥{{ money(row.amount) }}</p>
+    </div>
   </div>
 </template>
 
