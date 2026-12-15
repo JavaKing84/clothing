@@ -138,6 +138,12 @@ export const api = {
     request('GET', `/api/v1/reports/ranking?warehouseId=${warehouseId}&dim=${dim}`),
   ledger: (params) => request('GET', '/api/v1/ledger?' + new URLSearchParams(params)),
 
+  // ---- AI 试衣 ----
+  tryonStatus: () => request('GET', '/api/v1/tryon/status'),
+  tryonCreate: (body) => request('POST', '/api/v1/tryon/tasks', body, { timeout: 180000 }),
+  tryonTasks: (page = 1, size = 20) =>
+    request('GET', '/api/v1/tryon/tasks?' + new URLSearchParams({ page, size })),
+  tryonTask: (id) => request('GET', '/api/v1/tryon/tasks/' + id),
 }
 
 /** 导出 xlsx：必须带 token，所以不能直接 window.open 一个链接。 */

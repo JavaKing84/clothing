@@ -19,6 +19,7 @@ const pending = computed(() => queue.value.filter((r) => r.state !== 'done').len
 const list = [
   { path: '/sale', title: '扫码开单' }, { path: '/stock', title: '库存矩阵' },
   { path: '/inbound', title: '扫码入库' }, { path: '/catalog', title: '商品建档', perm: 'catalog:write' },
+  { path: '/tryon', title: 'AI 试衣', perm: 'tryon:use' },
   { path: '/report', title: '经营报表', perm: 'report:read' }, { path: '/ledger', title: '出入库流水' },
 ]
 const navs = computed(() => list.filter((n) => !n.perm || session.can(n.perm)))

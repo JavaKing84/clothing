@@ -1,7 +1,9 @@
 package com.yilian.clothing;
 
+import com.yilian.clothing.infrastructure.ai.AiTryOnProperties;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
@@ -12,6 +14,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
  */
 @SpringBootApplication
 @EnableScheduling
+@EnableConfigurationProperties(AiTryOnProperties.class)
 public class ClothingApplication {
 
     public static void main(String[] args) {

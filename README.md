@@ -31,6 +31,21 @@ docker compose up -d --build
 
 已有旧版数据库：先按[升级手册](docs/Upgrade_and_Acceptance.md)校验迁移与演示账号，再启动；不要删除或重新初始化旧卷。
 
+## AI 试衣（可选）
+
+侧边栏「AI 试衣」：选店内款或上传服装图，再传模特/顾客照片，生成试衣效果图，可下载发给顾客。店主与店员都有 `tryon:use` 权限，每人每日额度默认 20 次（只计成功生成）。
+
+对接任何 OpenAI 兼容图像端点，在 .env 配置后重启即生效；不配置时页面提示未配置，其余功能不受影响：
+
+~~~sh
+AI_TRYON_BASE_URL=https://api.openai.com/v1   # 或 https://dashscope.aliyuncs.com/compatible-mode/v1 等
+AI_TRYON_API_KEY=sk-...
+AI_TRYON_MODEL=gpt-image-1                    # 或 qwen-image 等模型名
+AI_TRYON_DAILY_QUOTA=20
+~~~
+
+生成同步返回（约 10~60 秒），前端已把图片压到长边 1280 再上传；任务全部落库（`biz_tryon_task`），失败也留痕可查。
+
 ## 验证
 
 ~~~sh

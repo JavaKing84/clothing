@@ -32,7 +32,9 @@ public enum Permission {
     /** 毛利报表，OWNER 专属 */
     REPORT_PROFIT_READ("report:profit:read"),
     EXPORT_RUN("export:run"),
-    USER_MANAGE("user:manage");
+    USER_MANAGE("user:manage"),
+    /** 能发起 AI 试衣（消耗图像模型额度，按人按日限流） */
+    TRY_ON_USE("tryon:use");
 
     private final String code;
 

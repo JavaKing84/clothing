@@ -62,4 +62,8 @@ public class BizNoGenerator {
     public String lossNo() {
         return next("LS", "LS");
     }
+
+    public String tryOnNo() {
+        return next("TY", "TRYON");
+    }
 }
