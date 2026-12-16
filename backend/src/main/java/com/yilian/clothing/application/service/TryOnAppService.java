@@ -105,7 +105,8 @@ public class TryOnAppService {
             catalogRepository.updateSpuCoverImage(spuId, garment);
         }
 
-        long used = tryOnRepository.countTodaySucceededByOperator(operator.id());
+        tryOnRepository.lockOperatorQuota(operator.id());
+        long used = tryOnRepository.countTodayOccupiedByOperator(operator.id());
         if (used >= props.dailyQuota()) {
             throw BizException.of(ResultCode.RATE_LIMITED,
                     "今日试衣额度已用完（" + props.dailyQuota() + " 次/天），明天再来");
@@ -190,7 +191,7 @@ public class TryOnAppService {
     /** 配置状态：前端据此决定按钮是否可用、提示文案及今日已用额度。 */
     public Map<String, Object> status() {
         Operator op = AuthContext.current();
-        long usedToday = op == null ? 0L : tryOnRepository.countTodaySucceededByOperator(op.id());
+        long usedToday = op == null ? 0L : tryOnRepository.countTodayOccupiedByOperator(op.id());
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("configured", !"DISABLED".equals(props.mode()));
         map.put("realAiConfigured", props.configured());

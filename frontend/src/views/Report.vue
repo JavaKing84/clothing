@@ -120,7 +120,7 @@ const money = (n) => Number(n || 0).toLocaleString('zh-CN', { minimumFractionDig
     <div v-if="isOwner && trend.length" class="card stat">
       <div class="spread" style="margin-bottom: 10px">
         <h3>近 7 天营业额趋势</h3>
-        <span class="muted">来自预聚合表 rpt_daily_sales</span>
+        <span class="muted">近 7 天实时流水统计</span>
       </div>
       <div class="bars">
         <div v-for="t in trend" :key="t.date" class="bar-col">
@@ -174,7 +174,7 @@ const money = (n) => Number(n || 0).toLocaleString('zh-CN', { minimumFractionDig
               <tr v-for="s in slowMoving" :key="s.label">
                 <td class="mono">{{ s.label }}</td>
                 <td>{{ s.subLabel }}</td>
-                <td class="num" style="text-align:right">{{ s.qty }}</td>
+                <td class="num" style="text-align:right">{{ Number(s.amount || 0) }}</td>
               </tr>
               <tr v-if="!slowMoving.length"><td colspan="3" class="muted" style="text-align:center; padding: 24px">暂无滞销款</td></tr>
             </tbody>

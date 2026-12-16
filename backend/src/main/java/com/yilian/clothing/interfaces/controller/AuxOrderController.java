@@ -9,6 +9,7 @@ import com.yilian.clothing.interfaces.Result;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -79,7 +80,8 @@ public class AuxOrderController {
                                 boolean restock, String reason, @Valid List<ReturnItem> items) {
     }
 
-    public record ReturnItem(String barcode, Long skuId, @Min(1) int qty, @NotNull BigDecimal refundAmount) {
+    public record ReturnItem(String barcode, Long skuId, @Min(1) int qty,
+                             @NotNull @DecimalMin("0.00") BigDecimal refundAmount) {
     }
 
     public record TransferRequest(@NotNull Long fromWarehouseId, @NotNull Long toWarehouseId,

@@ -100,7 +100,7 @@ async function reverseRow(f) {
 
 /** 冲正流水金额为负、数量为 0 的是"价格调整"：这是对账最容易看错的一行，单独标色。 */
 function rowClass(f) {
-  if (f.status === 0) return 'reversed-origin'
+  if (f.status === 2) return 'reversed-origin'
   if (f.flowType === 'PRICE_ADJUST') return 'adjust'
   if (f.flowType === 'REVERSE') return 'reverse'
   return ''
@@ -153,7 +153,7 @@ function rowClass(f) {
               <span class="pill" :class="{ 'pill-accent': f.signedQty < 0 }">
                 {{ FLOW_LABELS[f.flowType] || f.flowType }}
               </span>
-              <span v-if="f.status === 0" class="pill pill-warn" style="margin-left:4px">已撤销</span>
+              <span v-if="f.status === 2" class="pill pill-warn" style="margin-left:4px">已撤销</span>
             </td>
             <td>
               <div>{{ f.spuNo }} <span class="muted">{{ f.color }}/{{ f.size }}</span></div>
@@ -169,7 +169,10 @@ function rowClass(f) {
             <td class="muted mono">{{ (f.createTime || '').slice(5, 16) }}</td>
             <td>
               <button v-if="canReverseRow(f)" class="btn-ghost" @click="reverseRow(f)">撤销</button>
-              <span v-else-if="f.revertFlowNo" class="mono muted" :title="'冲正单：' + f.revertFlowNo">已冲正</span>
+              <span v-else-if="f.flowType === 'REVERSE' && f.revertFlowNo" class="mono muted" :title="'原流水：' + f.revertFlowNo">
+                冲 {{ f.revertFlowNo.slice(-6) }}
+              </span>
+              <span v-else-if="f.status === 2" class="muted">已冲正</span>
               <span v-else class="muted">—</span>
             </td>
           </tr>

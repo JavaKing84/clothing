@@ -1,11 +1,13 @@
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { api, session } from '../api'
 import { toast } from '../toast'
 
 const props = defineProps({ warehouseId: { type: Number, required: true } })
+const route = useRoute()
 const router = useRouter()
+const compareMode = ref(false)
 
 const status = ref({ configured: false, realAiConfigured: false, mode: 'DISABLED', model: '', dailyQuota: 20, usedToday: 0 })
 const busy = ref(false)
@@ -294,6 +296,14 @@ function download() {
 
 onMounted(async () => {
   await Promise.all([loadStatus(), loadTasks()])
+  const spuNo = String(route.query.spuNo || '').trim()
+  if (spuNo) {
+    try {
+      const hits = await api.search(spuNo)
+      const exact = (hits || []).find((k) => k.spuNo === spuNo) || hits?.[0]
+      if (exact) await chooseProduct(exact)
+    } catch { /* ignore */ }
+  }
 })
 onUnmounted(stopPolling)
 </script>
@@ -392,10 +402,23 @@ onUnmounted(stopPolling)
           <p v-if="result.status === 'QUEUED' || result.status === 'RUNNING'" class="muted">
             正在排队/渲染中（每 1.5 秒自动刷新进度）…
           </p>
-          <img v-if="result.resultImage" :src="result.resultImage" class="result" alt="试衣效果图" />
+          <div v-if="compareMode && result.resultImage && form.modelImage" class="compare">
+            <div>
+              <div class="muted" style="font-size: 12px; margin-bottom: 4px">原图</div>
+              <img :src="form.modelImage" class="result" alt="顾客原照" />
+            </div>
+            <div>
+              <div class="muted" style="font-size: 12px; margin-bottom: 4px">试衣效果</div>
+              <img :src="result.resultImage" class="result" alt="试衣效果图" />
+            </div>
+          </div>
+          <img v-else-if="result.resultImage" :src="result.resultImage" class="result" alt="试衣效果图" />
           <p v-else-if="result.errorMsg" role="alert" class="muted">{{ result.errorMsg }}</p>
           <div v-if="result.resultImage" class="row" style="flex-wrap: wrap">
             <button class="btn btn-primary" @click="download">下载发顾客</button>
+            <button v-if="form.modelImage" class="btn" @click="compareMode = !compareMode">
+              {{ compareMode ? '单图查看' : '原图对比' }}
+            </button>
             <button class="btn" @click="router.push('/sale')">满意去开单</button>
             <span class="muted">{{ result.provider }} · {{ Math.round((result.elapsedMs || 0) / 1000) }}s</span>
           </div>
@@ -437,6 +460,7 @@ onUnmounted(stopPolling)
 .presets .btn { padding:5px 9px;font-size:12px }
 .thumb { max-width:100%;max-height:220px;border-radius:8px;margin-top:8px }
 .result { max-width:100%;max-height:520px;border-radius:8px;display:block;margin-bottom:8px }
+.compare { display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px }
 .history { display:grid;gap:2px }
 .hist-row { display:grid;grid-template-columns:170px 1fr 110px 1fr 60px;gap:8px;align-items:center;
   padding:8px;border:0;background:none;text-align:left;border-top:1px solid var(--line);cursor:pointer;font:inherit;color:inherit }

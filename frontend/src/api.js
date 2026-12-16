@@ -129,6 +129,7 @@ export const api = {
   matrix: (warehouseId, filters = {}, options) => request('GET',
     '/api/v1/stock/matrix?' + new URLSearchParams({ warehouseId, ...filters }), null, options),
   alerts: (warehouseId) => request('GET', `/api/v1/stock/alerts?warehouseId=${warehouseId}`),
+  skuStock: (skuId) => request('GET', `/api/v1/stock/sku/${skuId}`),
   meta: () => request('GET', '/api/v1/meta'),
   suppliers: () => request('GET', '/api/v1/catalog/suppliers'),
   products: (params = {}) => request('GET', '/api/v1/catalog/products?' + new URLSearchParams(params)),

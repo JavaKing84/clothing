@@ -134,8 +134,9 @@ watch(() => props.warehouseId, load)
               <tr><th>款号</th><th>品名</th><th>颜色 / 尺码</th><th style="text-align:right">余量</th></tr>
             </thead>
             <tbody>
-              <tr v-for="a in alerts.slice(0, 15)" :key="a.skuId">
-                <td class="mono">{{ a.spuNo }}</td>
+              <tr v-for="a in alerts.slice(0, 15)" :key="a.skuId" style="cursor: pointer"
+                  @click="router.push({ path: '/stock', query: { keyword: a.spuNo } })">
+                <td class="mono" style="text-decoration: underline">{{ a.spuNo }}</td>
                 <td>{{ a.spuName }}</td>
                 <td>{{ a.color }} / {{ a.size }}</td>
                 <td class="num" style="text-align:right; color: var(--accent); font-weight:700">{{ a.quantity }}</td>

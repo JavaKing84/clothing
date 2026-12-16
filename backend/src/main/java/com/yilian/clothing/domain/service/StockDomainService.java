@@ -91,6 +91,7 @@ public class StockDomainService {
                 .sku(cmd.sku())
                 .warehouseId(cmd.warehouseId())
                 .qty(cmd.qty(), cmd.type())
+                .signedQty(cmd.direction() < 0 ? -cmd.qty() : cmd.qty())
                 .beforeAfter(before, after)
                 .prices(cmd.salePrice(), cmd.purchasePrice())
                 .payType(cmd.payType())
@@ -98,6 +99,7 @@ public class StockDomainService {
                 .bizNo(cmd.bizNo())
                 .scanToken(cmd.scanToken())
                 .clientToken(cmd.clientToken())
+                .revertFlowNo(cmd.revertFlowNo())
                 .remark(cmd.remark())
                 .createTime(cmd.createTime() == null ? LocalDateTime.now() : cmd.createTime())
                 .build();
@@ -162,6 +164,7 @@ public class StockDomainService {
             String bizNo,
             String scanToken,
             String clientToken,
+            String revertFlowNo,
             BigDecimal salePrice,
             BigDecimal purchasePrice,
             String payType,
@@ -170,58 +173,63 @@ public class StockDomainService {
             LocalDateTime createTime
     ) {
         public static MoveCmd in(SkuView sku, long wh, int qty, Operator op, String flowNo) {
-            return new MoveCmd(sku, wh, FlowType.IN, qty, 1, op, flowNo, null, null, null,
+            return new MoveCmd(sku, wh, FlowType.IN, qty, 1, op, flowNo, null, null, null, null,
                     null, null, null, null, false, null);
         }
 
         public static MoveCmd out(SkuView sku, long wh, int qty, Operator op, String flowNo) {
-            return new MoveCmd(sku, wh, FlowType.SALE, qty, -1, op, flowNo, null, null, null,
+            return new MoveCmd(sku, wh, FlowType.SALE, qty, -1, op, flowNo, null, null, null, null,
                     null, null, null, null, false, null);
         }
 
         public MoveCmd withBizNo(String v) {
             return new MoveCmd(sku, warehouseId, type, qty, direction, operator, flowNo, v, scanToken, clientToken,
-                    salePrice, purchasePrice, payType, remark, allowNegative, createTime);
+                    revertFlowNo, salePrice, purchasePrice, payType, remark, allowNegative, createTime);
         }
 
         public MoveCmd withScanToken(String v) {
             return new MoveCmd(sku, warehouseId, type, qty, direction, operator, flowNo, bizNo, v, clientToken,
-                    salePrice, purchasePrice, payType, remark, allowNegative, createTime);
+                    revertFlowNo, salePrice, purchasePrice, payType, remark, allowNegative, createTime);
+        }
+
+        public MoveCmd withRevertFlowNo(String v) {
+            return new MoveCmd(sku, warehouseId, type, qty, direction, operator, flowNo, bizNo, scanToken, clientToken,
+                    v, salePrice, purchasePrice, payType, remark, allowNegative, createTime);
         }
 
         public MoveCmd withPrices(BigDecimal sale, BigDecimal purchase) {
             return new MoveCmd(sku, warehouseId, type, qty, direction, operator, flowNo, bizNo, scanToken,
-                    clientToken, sale, purchase, payType, remark, allowNegative, createTime);
+                    clientToken, revertFlowNo, sale, purchase, payType, remark, allowNegative, createTime);
         }
 
         public MoveCmd withPayType(String v) {
             return new MoveCmd(sku, warehouseId, type, qty, direction, operator, flowNo, bizNo, scanToken,
-                    clientToken, salePrice, purchasePrice, v, remark, allowNegative, createTime);
+                    clientToken, revertFlowNo, salePrice, purchasePrice, v, remark, allowNegative, createTime);
         }
 
         public MoveCmd withRemark(String v) {
             return new MoveCmd(sku, warehouseId, type, qty, direction, operator, flowNo, bizNo, scanToken,
-                    clientToken, salePrice, purchasePrice, payType, v, allowNegative, createTime);
+                    clientToken, revertFlowNo, salePrice, purchasePrice, payType, v, allowNegative, createTime);
         }
 
         public MoveCmd withAllowNegative(boolean v) {
             return new MoveCmd(sku, warehouseId, type, qty, direction, operator, flowNo, bizNo, scanToken,
-                    clientToken, salePrice, purchasePrice, payType, remark, v, createTime);
+                    clientToken, revertFlowNo, salePrice, purchasePrice, payType, remark, v, createTime);
         }
 
         public MoveCmd withType(FlowType t, int dir) {
             return new MoveCmd(sku, warehouseId, t, qty, dir, operator, flowNo, bizNo, scanToken,
-                    clientToken, salePrice, purchasePrice, payType, remark, allowNegative, createTime);
+                    clientToken, revertFlowNo, salePrice, purchasePrice, payType, remark, allowNegative, createTime);
         }
 
         public MoveCmd withClientToken(String v) {
             return new MoveCmd(sku, warehouseId, type, qty, direction, operator, flowNo, bizNo, scanToken,
-                    v, salePrice, purchasePrice, payType, remark, allowNegative, createTime);
+                    v, revertFlowNo, salePrice, purchasePrice, payType, remark, allowNegative, createTime);
         }
 
         public MoveCmd withCreateTime(LocalDateTime v) {
             return new MoveCmd(sku, warehouseId, type, qty, direction, operator, flowNo, bizNo, scanToken,
-                    clientToken, salePrice, purchasePrice, payType, remark, allowNegative, v);
+                    clientToken, revertFlowNo, salePrice, purchasePrice, payType, remark, allowNegative, v);
         }
     }
 }

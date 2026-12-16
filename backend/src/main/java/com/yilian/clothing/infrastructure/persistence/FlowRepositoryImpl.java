@@ -88,6 +88,11 @@ public class FlowRepositoryImpl extends JdbcSupport implements FlowRepository {
     }
 
     @Override
+    public Optional<StockFlow> findByFlowNoForUpdate(String flowNo) {
+        return queryOne("SELECT * FROM inv_stock_flow WHERE flow_no = ? FOR UPDATE", MAPPER, flowNo);
+    }
+
+    @Override
     public Optional<StockFlow> findByScanToken(String scanToken) {
         return queryOne("SELECT * FROM inv_stock_flow WHERE scan_token = ?", MAPPER, scanToken);
     }

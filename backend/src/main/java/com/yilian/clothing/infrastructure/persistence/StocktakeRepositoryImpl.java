@@ -72,6 +72,11 @@ public class StocktakeRepositoryImpl extends JdbcSupport implements StocktakeRep
     }
 
     @Override
+    public Optional<StocktakeTask> findByNoForUpdate(String taskNo) {
+        return queryOne("SELECT * FROM inv_stocktake_task WHERE task_no = ? FOR UPDATE", TASK, taskNo);
+    }
+
+    @Override
     public List<StocktakeTask> listTasks(Long warehouseId, int limit, int offset) {
         if (warehouseId != null) {
             return queryList("""
@@ -136,8 +141,8 @@ public class StocktakeRepositoryImpl extends JdbcSupport implements StocktakeRep
     }
 
     @Override
-    public void finish(long taskId, int diffItems) {
-        update("""
+    public int finish(long taskId, int diffItems) {
+        return update("""
                         UPDATE inv_stocktake_task
                         SET status = 'DONE', finish_time = NOW(3), diff_items = ?
                         WHERE id = ? AND status = 'DOING'
@@ -163,6 +168,16 @@ public class StocktakeRepositoryImpl extends JdbcSupport implements StocktakeRep
                                 : rs.getTimestamp("close_time").toLocalDateTime(),
                         rs.getTimestamp("create_time").toLocalDateTime()),
                 caseNo);
+    }
+
+    @Override
+    public Optional<LossCase> findLossByNoForUpdate(String caseNo) {
+        Optional<Long> locked = queryOne("SELECT id FROM inv_loss_case WHERE case_no = ? FOR UPDATE",
+                (rs, i) -> rs.getLong(1), caseNo);
+        if (locked.isEmpty()) {
+            return Optional.empty();
+        }
+        return findLossByNo(caseNo);
     }
 
     @Override
@@ -196,8 +211,8 @@ public class StocktakeRepositoryImpl extends JdbcSupport implements StocktakeRep
     }
 
     @Override
-    public void closeLoss(String caseNo) {
-        update("UPDATE inv_loss_case SET status = 'CLOSED', close_time = NOW(3) WHERE case_no = ? AND status = 'OPEN'",
+    public int closeLoss(String caseNo) {
+        return update("UPDATE inv_loss_case SET status = 'CLOSED', close_time = NOW(3) WHERE case_no = ? AND status = 'OPEN'",
                 caseNo);
     }
 

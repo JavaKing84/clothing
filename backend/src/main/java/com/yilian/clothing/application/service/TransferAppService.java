@@ -8,6 +8,7 @@ import com.yilian.clothing.domain.model.OrderRows;
 import com.yilian.clothing.domain.model.SkuView;
 import com.yilian.clothing.domain.repository.CatalogRepository;
 import com.yilian.clothing.domain.repository.OrderAuxRepository;
+import com.yilian.clothing.domain.repository.SupportRepository;
 import com.yilian.clothing.domain.service.StockDomainService;
 import com.yilian.clothing.infrastructure.cache.StockCache;
 import com.yilian.clothing.infrastructure.security.AuthContext;
@@ -36,15 +37,17 @@ public class TransferAppService {
     private final OrderAuxRepository orderAuxRepository;
     private final CatalogRepository catalogRepository;
     private final StockDomainService stockDomainService;
+    private final SupportRepository supportRepository;
     private final BizNoGenerator bizNoGenerator;
     private final StockCache stockCache;
 
     public TransferAppService(OrderAuxRepository orderAuxRepository, CatalogRepository catalogRepository,
-                              StockDomainService stockDomainService, BizNoGenerator bizNoGenerator,
-                              StockCache stockCache) {
+                              StockDomainService stockDomainService, SupportRepository supportRepository,
+                              BizNoGenerator bizNoGenerator, StockCache stockCache) {
         this.orderAuxRepository = orderAuxRepository;
         this.catalogRepository = catalogRepository;
         this.stockDomainService = stockDomainService;
+        this.supportRepository = supportRepository;
         this.bizNoGenerator = bizNoGenerator;
         this.stockCache = stockCache;
     }
@@ -52,6 +55,11 @@ public class TransferAppService {
     @Transactional
     public String create(Cmd cmd) {
         Operator op = operator();
+        var allowedWarehouses = supportRepository.listWarehouses(op.shopId()).stream()
+                .map(w -> w.id()).collect(Collectors.toSet());
+        if (!allowedWarehouses.contains(cmd.fromWarehouseId()) || !allowedWarehouses.contains(cmd.toWarehouseId())) {
+            throw BizException.of(ResultCode.PARAM_ERROR, "调出或调入门店不存在");
+        }
         if (cmd.fromWarehouseId() == cmd.toWarehouseId()) {
             throw BizException.of(ResultCode.PARAM_ERROR, "调出与调入门店不能相同");
         }

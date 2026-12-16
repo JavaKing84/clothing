@@ -30,4 +30,10 @@ public interface TryOnRepository {
 
     /** 当日该操作人已成功的任务数（额度限流用）。 */
     long countTodaySucceededByOperator(long operatorId);
+
+    /** 当日占用额度的任务数（QUEUED/RUNNING/SUCCEEDED），防异步队列并发刷爆额度。 */
+    long countTodayOccupiedByOperator(long operatorId);
+
+    /** 锁定操作人行序列化额度检查与入队。 */
+    void lockOperatorQuota(long operatorId);
 }

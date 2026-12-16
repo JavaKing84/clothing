@@ -1,5 +1,6 @@
 package com.yilian.clothing.infrastructure.persistence;
 
+import com.yilian.clothing.domain.model.FlowType;
 import com.yilian.clothing.domain.model.ReportViews;
 import com.yilian.clothing.domain.repository.ReportRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -66,10 +67,11 @@ public class ReportRepositoryImpl extends JdbcSupport implements ReportRepositor
                                 WHERE warehouse_id = ? AND del_flag = 0)                                  AS stock_total,
                                (SELECT COUNT(*) FROM inv_sku_stock
                                 WHERE warehouse_id = ? AND quantity <= safety_stock AND del_flag = 0)     AS alert_cnt,
-                               (SELECT COUNT(*) FROM inv_loss_case WHERE status = 'OPEN')                  AS pending_loss
+                               (SELECT COUNT(*) FROM inv_loss_case
+                                WHERE warehouse_id = ? AND status = 'OPEN')                               AS pending_loss
                         """,
                 (rs, i) -> new long[]{rs.getLong("stock_total"), rs.getLong("alert_cnt"), rs.getLong("pending_loss")},
-                warehouseId, warehouseId);
+                warehouseId, warehouseId, warehouseId);
         return new ReportViews.Overview(date, base.todayAmount(), base.todayQty(), base.todayOrders(),
                 base.weekAmount(), base.monthAmount(), base.todayProfit(),
                 counters[0], (int) counters[1], (int) counters[2]);
@@ -261,7 +263,7 @@ public class ReportRepositoryImpl extends JdbcSupport implements ReportRepositor
                         List<Object> row = new ArrayList<>();
                         row.add(rs.getTimestamp("create_time").toLocalDateTime().toString());
                         row.add(rs.getString("flow_no"));
-                        row.add(rs.getInt("flow_type"));
+                        row.add(FlowType.of(rs.getInt("flow_type")).label());
                         row.add(rs.getString("spu_no"));
                         row.add(rs.getString("spu_name"));
                         row.add(rs.getString("size"));
@@ -278,7 +280,7 @@ public class ReportRepositoryImpl extends JdbcSupport implements ReportRepositor
                     }, warehouseId, start, end);
             default -> queryList("""
                             SELECT DATE(f.create_time) AS d, f.biz_no, f.operator_name, f.spu_no, f.spu_name,
-                                   f.size, f.color, f.quantity, f.sale_price, f.purchase_price
+                                   f.size, f.color, f.flow_type, f.quantity, f.sale_price, f.purchase_price
                             FROM inv_stock_flow f
                             WHERE f.warehouse_id = ? AND f.flow_type IN (2, 7, 8) AND f.status = 1
                               AND f.create_time >= ? AND f.create_time < ?
@@ -286,6 +288,9 @@ public class ReportRepositoryImpl extends JdbcSupport implements ReportRepositor
                             LIMIT 5000
                             """,
                     (rs, i) -> {
+                        int flowType = rs.getInt("flow_type");
+                        int rawQty = rs.getInt("quantity");
+                        int signedSaleQty = flowType == 7 ? -rawQty : (flowType == 8 ? 0 : rawQty);
                         List<Object> row = new ArrayList<>();
                         row.add(rs.getDate("d").toLocalDate().toString());
                         row.add(rs.getString("biz_no"));
@@ -294,14 +299,16 @@ public class ReportRepositoryImpl extends JdbcSupport implements ReportRepositor
                         row.add(rs.getString("spu_name"));
                         row.add(rs.getString("size"));
                         row.add(rs.getString("color"));
-                        row.add(rs.getInt("quantity"));
+                        row.add(signedSaleQty);
                         row.add(rs.getBigDecimal("sale_price"));
                         if (withCost) {
-                            BigDecimal cost = rs.getBigDecimal("purchase_price");
-                            row.add(cost);
+                            BigDecimal unitCost = rs.getBigDecimal("purchase_price");
+                            BigDecimal totalCost = unitCost == null ? null
+                                    : unitCost.multiply(BigDecimal.valueOf(signedSaleQty));
+                            row.add(totalCost);
                             BigDecimal amount = rs.getBigDecimal("sale_price");
-                            row.add(cost == null || amount == null ? null
-                                    : amount.subtract(cost.multiply(BigDecimal.valueOf(rs.getInt("quantity")))));
+                            row.add(amount == null ? null
+                                    : amount.subtract(totalCost == null ? BigDecimal.ZERO : totalCost));
                         }
                         return row;
                     }, warehouseId, start, end);

@@ -10,6 +10,7 @@ import com.yilian.clothing.domain.model.StocktakeTask;
 import com.yilian.clothing.domain.repository.CatalogRepository;
 import com.yilian.clothing.domain.repository.FlowRepository;
 import com.yilian.clothing.domain.repository.StocktakeRepository;
+import com.yilian.clothing.domain.repository.SupportRepository;
 import com.yilian.clothing.domain.service.StockDomainService;
 import com.yilian.clothing.infrastructure.cache.StockCache;
 import com.yilian.clothing.infrastructure.security.AuthContext;
@@ -38,16 +39,19 @@ public class StocktakeAppService {
     private final CatalogRepository catalogRepository;
     private final FlowRepository flowRepository;
     private final StockDomainService stockDomainService;
+    private final SupportRepository supportRepository;
     private final BizNoGenerator bizNoGenerator;
     private final StockCache stockCache;
 
     public StocktakeAppService(StocktakeRepository stocktakeRepository, CatalogRepository catalogRepository,
                                FlowRepository flowRepository, StockDomainService stockDomainService,
-                               BizNoGenerator bizNoGenerator, StockCache stockCache) {
+                               SupportRepository supportRepository, BizNoGenerator bizNoGenerator,
+                               StockCache stockCache) {
         this.stocktakeRepository = stocktakeRepository;
         this.catalogRepository = catalogRepository;
         this.flowRepository = flowRepository;
         this.stockDomainService = stockDomainService;
+        this.supportRepository = supportRepository;
         this.bizNoGenerator = bizNoGenerator;
         this.stockCache = stockCache;
     }
@@ -55,6 +59,9 @@ public class StocktakeAppService {
     @Transactional
     public StocktakeTask create(long warehouseId) {
         Operator op = operator();
+        if (supportRepository.listWarehouses(op.shopId()).stream().noneMatch(w -> w.id().equals(warehouseId))) {
+            throw BizException.of(ResultCode.PARAM_ERROR, "仓库不存在");
+        }
         String taskNo = bizNoGenerator.stocktakeNo();
         long taskId = stocktakeRepository.insertTask(taskNo, warehouseId, op.id(), op.nickname());
         int size = stocktakeRepository.snapshotItems(taskId, warehouseId);
@@ -95,7 +102,11 @@ public class StocktakeAppService {
      */
     @Transactional
     public FinishResult finish(String taskNo) {
-        StocktakeTask task = requireDoing(taskNo);
+        StocktakeTask task = stocktakeRepository.findByNoForUpdate(taskNo)
+                .orElseThrow(() -> BizException.of(ResultCode.NOT_FOUND, "盘点单不存在"));
+        if (!task.doing()) {
+            throw BizException.of(ResultCode.ORDER_STATE_ILLEGAL, "该盘点单已完成");
+        }
         Operator op = operator();
         List<StocktakeTask.Item> diffs = stocktakeRepository.findDiffItems(task.id());
         for (StocktakeTask.Item item : diffs) {
@@ -118,7 +129,9 @@ public class StocktakeAppService {
                     .build();
             flowRepository.append(flow);
         }
-        stocktakeRepository.finish(task.id(), diffs.size());
+        if (stocktakeRepository.finish(task.id(), diffs.size()) != 1) {
+            throw BizException.of(ResultCode.ORDER_STATE_ILLEGAL, "该盘点单已完成");
+        }
         stockCache.bumpGeneration();
         return new FinishResult(taskNo, diffs.size(),
                 diffs.stream().mapToInt(StocktakeTask.Item::diff).sum());

@@ -1,12 +1,15 @@
 <script setup>
 import { onMounted, onUnmounted, ref, watch } from 'vue'
-import { api } from '../api'
+import { useRoute, useRouter } from 'vue-router'
+import { api, session } from '../api'
 import { scanner } from '../scanner'
 import { toast } from '../toast'
 
 const props = defineProps({ warehouseId: { type: Number, required: true } })
+const route = useRoute()
+const router = useRouter()
 const data = ref({ colors: [], rows: [], colorTotals: {}, grandTotal: 0 })
-const filters = ref({ keyword: '', supplierId: '', season: '', color: '' })
+const filters = ref({ keyword: String(route.query.keyword || ''), supplierId: '', season: '', color: '' })
 const meta = ref({ suppliers: [], seasonsInUse: [] })
 const barcode = ref('')
 const scanned = ref(null)
@@ -110,7 +113,12 @@ watch(filters, () => {
           <tr v-for="r in data.rows" :key="r.spuNo + '|' + r.size">
             <td class="sticky-1">
               <div>{{ r.spuName }}</div>
-              <div class="mono muted" style="font-size: 11.5px">{{ r.spuNo }}</div>
+              <div class="row" style="gap: 6px; margin-top: 2px">
+                <span class="mono muted" style="font-size: 11.5px">{{ r.spuNo }}</span>
+                <button v-if="session.can('tryon:use')" type="button" class="btn-ghost"
+                        style="padding: 1px 6px; font-size: 11px"
+                        @click="router.push({ path: '/tryon', query: { spuNo: r.spuNo } })">试衣</button>
+              </div>
             </td>
             <td class="sticky-2"><strong>{{ r.size }}</strong></td>
             <td v-for="c in data.colors" :key="c" class="num">

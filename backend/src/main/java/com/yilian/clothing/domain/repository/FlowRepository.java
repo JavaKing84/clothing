@@ -16,6 +16,8 @@ public interface FlowRepository {
 
     Optional<StockFlow> findByFlowNo(String flowNo);
 
+    Optional<StockFlow> findByFlowNoForUpdate(String flowNo);
+
     Optional<StockFlow> findByScanToken(String scanToken);
 
     /**

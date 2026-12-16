@@ -6,8 +6,11 @@ import com.yilian.clothing.domain.model.FlowType;
 import com.yilian.clothing.domain.model.Operator;
 import com.yilian.clothing.domain.model.OrderRows;
 import com.yilian.clothing.domain.model.SkuView;
+import com.yilian.clothing.domain.model.StockFlow;
 import com.yilian.clothing.domain.repository.CatalogRepository;
+import com.yilian.clothing.domain.repository.FlowRepository;
 import com.yilian.clothing.domain.repository.OrderAuxRepository;
+import com.yilian.clothing.domain.repository.SupportRepository;
 import com.yilian.clothing.domain.service.StockDomainService;
 import com.yilian.clothing.infrastructure.cache.StockCache;
 import com.yilian.clothing.infrastructure.security.AuthContext;
@@ -31,15 +34,20 @@ public class ReturnAppService {
     private final OrderAuxRepository orderAuxRepository;
     private final CatalogRepository catalogRepository;
     private final StockDomainService stockDomainService;
+    private final FlowRepository flowRepository;
+    private final SupportRepository supportRepository;
     private final BizNoGenerator bizNoGenerator;
     private final StockCache stockCache;
 
     public ReturnAppService(OrderAuxRepository orderAuxRepository, CatalogRepository catalogRepository,
-                            StockDomainService stockDomainService, BizNoGenerator bizNoGenerator,
+                            StockDomainService stockDomainService, FlowRepository flowRepository,
+                            SupportRepository supportRepository, BizNoGenerator bizNoGenerator,
                             StockCache stockCache) {
         this.orderAuxRepository = orderAuxRepository;
         this.catalogRepository = catalogRepository;
         this.stockDomainService = stockDomainService;
+        this.flowRepository = flowRepository;
+        this.supportRepository = supportRepository;
         this.bizNoGenerator = bizNoGenerator;
         this.stockCache = stockCache;
     }
@@ -47,8 +55,16 @@ public class ReturnAppService {
     @Transactional
     public String create(Cmd cmd) {
         Operator op = operator();
+        if (supportRepository.listWarehouses(op.shopId()).stream().noneMatch(w -> w.id().equals(cmd.warehouseId()))) {
+            throw BizException.of(ResultCode.PARAM_ERROR, "仓库不存在");
+        }
         if (cmd.items() == null || cmd.items().isEmpty()) {
             throw BizException.of(ResultCode.PARAM_ERROR, "退货明细不能为空");
+        }
+        for (Item item : cmd.items()) {
+            if (item.refundAmount() == null || item.refundAmount().signum() < 0) {
+                throw BizException.of(ResultCode.PARAM_ERROR, "退款金额不能为负数");
+            }
         }
         String orderNo = bizNoGenerator.returnNo();
         // 先算总额再插单头：避免"先插 0 再 UPDATE"的两步写入，
@@ -63,22 +79,38 @@ public class ReturnAppService {
 
         for (Item item : cmd.items()) {
             SkuView sku = resolveSku(item.barcode(), item.skuId());
+            BigDecimal itemRefund = item.refundAmount().multiply(BigDecimal.valueOf(item.qty()));
             String flowNo = null;
             if (cmd.restock()) {
-                // restock=false 表示"退货但不回架"（比如拆了吊牌、有污渍），直接报损
+                // restock=false 表示"退货但不回架"（比如拆了吊牌、有污渍），不动库存
                 var flow = stockDomainService.move(StockDomainService.MoveCmd
                         .in(sku, cmd.warehouseId(), item.qty(), op, bizNoGenerator.flowNo())
                         .withType(FlowType.RETURN, 1)
                         .withBizNo(orderNo)
                         // 退货是**负收入**：流水金额取退款额的相反数，并乘以件数。
                         // 只乘 1 会让退 2 件的订单金额少算一半；不取负号会让退货变成营业额
-                        .withPrices(item.refundAmount().negate().multiply(BigDecimal.valueOf(item.qty())),
-                                sku.purchasePrice())
+                        .withPrices(itemRefund.negate(), sku.purchasePrice())
                         .withRemark("退货入库"));
                 flowNo = flow.flowNo();
+            } else if (itemRefund.signum() > 0) {
+                // 不回架但实际退了钱：写数量为 0 的负收入流水，保证净营业额准确扣减
+                StockFlow flow = StockFlow.builder()
+                        .flowNo(bizNoGenerator.flowNo())
+                        .flowType(FlowType.RETURN)
+                        .sku(sku)
+                        .warehouseId(cmd.warehouseId())
+                        .qty(0, FlowType.RETURN)
+                        .signedQty(0)
+                        .beforeAfter(0, 0)
+                        .prices(itemRefund.negate(), null)
+                        .operator(op)
+                        .bizNo(orderNo)
+                        .remark("退货不回架（仅退金额）")
+                        .build();
+                flowRepository.append(flow);
+                flowNo = flow.flowNo();
             }
-            orderAuxRepository.insertReturnItem(returnId, sku.id(), item.qty(),
-                    item.refundAmount().multiply(BigDecimal.valueOf(item.qty())), flowNo);
+            orderAuxRepository.insertReturnItem(returnId, sku.id(), item.qty(), itemRefund, flowNo);
         }
         stockCache.bumpGeneration();
         return orderNo;

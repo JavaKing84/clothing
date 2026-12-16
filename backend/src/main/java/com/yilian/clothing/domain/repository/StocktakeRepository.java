@@ -16,6 +16,8 @@ public interface StocktakeRepository {
 
     Optional<StocktakeTask> findByNo(String taskNo, boolean withItems);
 
+    Optional<StocktakeTask> findByNoForUpdate(String taskNo);
+
     List<StocktakeTask> listTasks(Long warehouseId, int limit, int offset);
 
     /** 扫码：actual_qty + qty（同件扫两次算两件，这是盘点不是防重）。 */
@@ -29,16 +31,18 @@ public interface StocktakeRepository {
 
     List<StocktakeTask.Item> findDiffItems(long taskId);
 
-    void finish(long taskId, int diffItems);
+    int finish(long taskId, int diffItems);
 
     Optional<LossCase> findLossByNo(String caseNo);
+
+    Optional<LossCase> findLossByNoForUpdate(String caseNo);
 
     long insertLoss(String caseNo, long skuId, long warehouseId, int qty, String reason,
                     long operatorId, String operatorName);
 
     List<LossCase> listLoss(String status, int limit, int offset);
 
-    void closeLoss(String caseNo);
+    int closeLoss(String caseNo);
 
     int countOpenLoss();
 }

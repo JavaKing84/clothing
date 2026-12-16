@@ -12,6 +12,7 @@ import com.yilian.clothing.domain.repository.CatalogRepository;
 import com.yilian.clothing.domain.repository.FlowRepository;
 import com.yilian.clothing.domain.repository.StockRepository;
 import com.yilian.clothing.domain.repository.StocktakeRepository;
+import com.yilian.clothing.domain.repository.SupportRepository;
 import com.yilian.clothing.domain.service.StockDomainService;
 import com.yilian.clothing.infrastructure.security.AuthContext;
 import org.springframework.stereotype.Service;
@@ -35,16 +36,19 @@ public class LossAppService {
     private final StockRepository stockRepository;
     private final StockDomainService stockDomainService;
     private final FlowRepository flowRepository;
+    private final SupportRepository supportRepository;
     private final BizNoGenerator bizNoGenerator;
 
     public LossAppService(StocktakeRepository stocktakeRepository, CatalogRepository catalogRepository,
                           StockRepository stockRepository, StockDomainService stockDomainService,
-                          FlowRepository flowRepository, BizNoGenerator bizNoGenerator) {
+                          FlowRepository flowRepository, SupportRepository supportRepository,
+                          BizNoGenerator bizNoGenerator) {
         this.stocktakeRepository = stocktakeRepository;
         this.catalogRepository = catalogRepository;
         this.stockRepository = stockRepository;
         this.stockDomainService = stockDomainService;
         this.flowRepository = flowRepository;
+        this.supportRepository = supportRepository;
         this.bizNoGenerator = bizNoGenerator;
     }
 
@@ -56,6 +60,9 @@ public class LossAppService {
     @Transactional
     public String open(String barcode, Long skuId, long warehouseId, int qty, String reason) {
         Operator op = operator();
+        if (supportRepository.listWarehouses(op.shopId()).stream().noneMatch(w -> w.id().equals(warehouseId))) {
+            throw BizException.of(ResultCode.PARAM_ERROR, "仓库不存在");
+        }
         SkuView sku;
         if (skuId != null) {
             sku = catalogRepository.findSkuById(skuId, true)
@@ -79,7 +86,7 @@ public class LossAppService {
      */
     @Transactional
     public void close(String caseNo, boolean deduct) {
-        LossCase loss = stocktakeRepository.findLossByNo(caseNo)
+        LossCase loss = stocktakeRepository.findLossByNoForUpdate(caseNo)
                 .orElseThrow(() -> BizException.of(ResultCode.NOT_FOUND, "挂账单不存在"));
         if (!loss.open()) {
             throw BizException.of(ResultCode.ORDER_STATE_ILLEGAL, "该挂账单已核销");
@@ -103,7 +110,9 @@ public class LossAppService {
                     .build();
             flowRepository.append(flow);
         }
-        stocktakeRepository.closeLoss(caseNo);
+        if (stocktakeRepository.closeLoss(caseNo) != 1) {
+            throw BizException.of(ResultCode.ORDER_STATE_ILLEGAL, "该挂账单已核销");
+        }
     }
 
     private int currentQty(LossCase loss) {

@@ -177,7 +177,8 @@ public class SupportRepositoryImpl extends JdbcSupport implements SupportReposit
         List<OutboxMessage> candidates = queryList("""
                         SELECT id, biz_no, msg_type, exchange, routing_key, payload, status, retry_count, next_retry_at
                         FROM msg_outbox
-                        WHERE status IN (0, 2) AND next_retry_at <= NOW(3)
+                        WHERE (status IN (0, 2) AND next_retry_at <= NOW(3))
+                           OR (status = 8 AND update_time < DATE_SUB(NOW(3), INTERVAL 2 MINUTE))
                         ORDER BY id
                         LIMIT ?
                         FOR UPDATE SKIP LOCKED

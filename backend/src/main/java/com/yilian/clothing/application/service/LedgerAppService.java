@@ -70,7 +70,7 @@ public class LedgerAppService {
     @Transactional
     public ReverseResult reverse(String flowNo, String reason) {
         Operator op = operator();
-        StockFlow origin = flowRepository.findByFlowNo(flowNo)
+        StockFlow origin = flowRepository.findByFlowNoForUpdate(flowNo)
                 .orElseThrow(() -> BizException.of(ResultCode.NOT_FOUND, "流水不存在"));
         if (origin.status() == 2) {
             throw BizException.of(ResultCode.CONFLICT, "该流水已撤销，不能重复撤销");
@@ -87,8 +87,8 @@ public class LedgerAppService {
         }
 
         String revertNo;
-        if (origin.flowType() == FlowType.PRICE_ADJUST) {
-            // 价格调整流水数量为 0，只反金额，不动库存
+        if (origin.flowType() == FlowType.PRICE_ADJUST || origin.quantity() == 0) {
+            // 价格调整流水（或退货不回架仅金额流水）数量为 0，只反金额，不动库存
             StockFlow revert = StockFlow.builder()
                     .flowNo(bizNoGenerator.flowNo())
                     .flowType(FlowType.REVERSE)
@@ -101,7 +101,7 @@ public class LedgerAppService {
                     .operator(op)
                     .bizNo(origin.bizNo())
                     .revertFlowNo(origin.flowNo())
-                    .remark("撤销价格调整：" + reason)
+                    .remark("撤销金额流水：" + reason)
                     .build();
             flowRepository.append(revert);
             revertNo = revert.flowNo();
@@ -114,6 +114,10 @@ public class LedgerAppService {
                     .in(sku, origin.warehouseId(), origin.quantity(), op, bizNoGenerator.flowNo())
                     .withType(FlowType.REVERSE, direction)
                     .withBizNo(origin.bizNo())
+                    .withRevertFlowNo(origin.flowNo())
+                    .withPrices(origin.salePrice() == null ? null : origin.salePrice().negate(),
+                            origin.purchasePrice() == null ? null : origin.purchasePrice().negate())
+                    .withAllowNegative(true)
                     .withRemark("撤销 " + origin.flowNo() + "：" + reason));
             revertNo = revert.flowNo();
         }

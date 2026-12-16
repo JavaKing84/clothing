@@ -102,7 +102,11 @@ public class TryOnRepositoryImpl extends JdbcSupport implements TryOnRepository 
 
     @Override
     public boolean claimQueued(long id) {
-        int rows = update("UPDATE biz_tryon_task SET status = ?, attempts = attempts + 1 WHERE id = ? AND status = ?",
+        int rows = update("""
+                        UPDATE biz_tryon_task
+                        SET status = ?, attempts = attempts + 1, start_time = CURRENT_TIMESTAMP(3)
+                        WHERE id = ? AND status = ?
+                        """,
                 TryOnTask.RUNNING, id, TryOnTask.QUEUED);
         return rows == 1;
     }
@@ -129,7 +133,7 @@ public class TryOnRepositoryImpl extends JdbcSupport implements TryOnRepository 
         return update("""
                 UPDATE biz_tryon_task
                 SET status = ?, error_msg = ?, finish_time = CURRENT_TIMESTAMP(3)
-                WHERE status = ? AND create_time < DATE_SUB(NOW(), INTERVAL ? MINUTE)
+                WHERE status = ? AND COALESCE(start_time, create_time) < DATE_SUB(NOW(3), INTERVAL ? MINUTE)
                 """, TryOnTask.FAILED, "生成超时，请重试", TryOnTask.RUNNING, timeoutMinutes);
     }
 
@@ -139,5 +143,18 @@ public class TryOnRepositoryImpl extends JdbcSupport implements TryOnRepository 
                 SELECT COUNT(*) FROM biz_tryon_task
                 WHERE operator_id = ? AND status = ? AND create_time >= CURDATE()
                 """, operatorId, TryOnTask.SUCCEEDED);
+    }
+
+    @Override
+    public long countTodayOccupiedByOperator(long operatorId) {
+        return queryLong("""
+                SELECT COUNT(*) FROM biz_tryon_task
+                WHERE operator_id = ? AND status IN (?, ?, ?) AND create_time >= CURDATE()
+                """, operatorId, TryOnTask.QUEUED, TryOnTask.RUNNING, TryOnTask.SUCCEEDED);
+    }
+
+    @Override
+    public void lockOperatorQuota(long operatorId) {
+        jdbc.queryForList("SELECT id FROM sys_user WHERE id = ? FOR UPDATE", Long.class, operatorId);
     }
 }

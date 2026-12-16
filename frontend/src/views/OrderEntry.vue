@@ -66,12 +66,21 @@ onMounted(async () => {
 
 function selectSku(sku, stockQty = null, code = '') {
   choices.value = []
-  candidate.value = {
+  const item = {
     skuId: sku?.id ?? null, label: sku ? `${sku.spuNo} · ${sku.spuName} · ${sku.color}/${sku.size}` : code,
     barcode: sku ? null : code, stockQty,
     amount: sku ? (sku.specialPrice ?? sku.retailPrice) : null,
   }
+  candidate.value = item
   price.value = sku?.purchasePrice ?? ''
+  if (sku && stockQty == null) {
+    api.skuStock(sku.id).then((res) => {
+      const hit = (res?.warehouses || []).find((w) => w.warehouseId === props.warehouseId)
+      if (candidate.value === item && hit) {
+        candidate.value = { ...item, stockQty: hit.quantity }
+      }
+    }).catch(() => {})
+  }
 }
 
 async function resolve() {
@@ -126,7 +135,16 @@ async function add() {
       return
     }
   }
-  lines.value.push({ ...line, qty: inbound.value ? count : 1, purchasePrice: unitCost })
+  if (inbound.value) {
+    lines.value.push({ ...line, qty: count, purchasePrice: unitCost })
+  } else {
+    const existing = lines.value.find((l) => (line.skuId && l.skuId === line.skuId) || (line.barcode && l.barcode === line.barcode))
+    if (existing) {
+      existing.qty += 1
+    } else {
+      lines.value.push({ ...line, qty: 1, purchasePrice: unitCost })
+    }
+  }
   candidate.value = null
   barcode.value = ''
   quantity.value = 1
