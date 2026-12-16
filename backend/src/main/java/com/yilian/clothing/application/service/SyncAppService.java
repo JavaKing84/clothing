@@ -130,7 +130,8 @@ public class SyncAppService {
                     .withType(inbound ? FlowType.IN : FlowType.SALE, inbound ? 1 : -1)
                     .withBizNo(bizNo)
                     .withClientToken(item.clientToken())
-                    .withPrices(null, sku.purchasePrice())
+                    .withPrices(inbound ? null : sku.tagPrice().multiply(java.math.BigDecimal.valueOf(item.quantity())),
+                            sku.purchasePrice())
                     .withRemark("离线补录"));
             return new ReconcileBatch.Item(null, item.clientToken(), item.deviceSeq(), item.barcode(),
                     item.scanType(), item.quantity(), ReconcileBatch.Result.ACCEPTED, flow.flowNo(), null);

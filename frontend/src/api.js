@@ -145,9 +145,18 @@ export const api = {
       null, { timeout: 3500 }),
 
   // ---- 单据查询与打印 ----
-  saleOrders: (date) => request('GET', '/api/v1/sales/orders?' + new URLSearchParams(date ? { date } : {})),
+  saleOrders: (date, warehouseId) => {
+    const p = {}
+    if (date) p.date = date
+    if (warehouseId) p.warehouseId = warehouseId
+    return request('GET', '/api/v1/sales/orders?' + new URLSearchParams(p))
+  },
   saleReceipt: (orderNo) => request('GET', `/api/v1/sales/orders/${encodeURIComponent(orderNo)}/receipt`),
-  inboundOrders: (page = 1, size = 20) => request('GET', `/api/v1/inbound/orders?page=${page}&size=${size}`),
+  inboundOrders: (page = 1, size = 20, warehouseId) => {
+    const p = { page, size }
+    if (warehouseId) p.warehouseId = warehouseId
+    return request('GET', '/api/v1/inbound/orders?' + new URLSearchParams(p))
+  },
   inboundDetail: (orderNo) => request('GET', `/api/v1/inbound/orders/${encodeURIComponent(orderNo)}`),
 
   // ---- 盘点、挂账、退换货与调拨 ----

@@ -82,10 +82,21 @@ public class InboundRepositoryImpl extends JdbcSupport implements InboundReposit
     }
 
     @Override
-    public List<InboundOrder> list(int limit, int offset, Long operatorId) {
-        String suffix = " ORDER BY o.create_time DESC LIMIT ? OFFSET ?";
-        List<InboundOrder> headers = operatorId == null ? queryList(HEADER_SQL + suffix, HEADER, limit, offset)
-                : queryList(HEADER_SQL + " WHERE o.operator_id = ?" + suffix, HEADER, operatorId, limit, offset);
+    public List<InboundOrder> list(int limit, int offset, Long operatorId, Long warehouseId) {
+        StringBuilder sql = new StringBuilder(HEADER_SQL + " WHERE 1 = 1");
+        java.util.List<Object> args = new java.util.ArrayList<>();
+        if (operatorId != null) {
+            sql.append(" AND o.operator_id = ?");
+            args.add(operatorId);
+        }
+        if (warehouseId != null) {
+            sql.append(" AND o.warehouse_id = ?");
+            args.add(warehouseId);
+        }
+        sql.append(" ORDER BY o.create_time DESC LIMIT ? OFFSET ?");
+        args.add(limit);
+        args.add(offset);
+        List<InboundOrder> headers = queryList(sql.toString(), HEADER, args.toArray());
         return headers.stream()
                 .map(h -> new InboundOrder(h.id(), h.orderNo(), h.warehouseId(), h.supplierId(), h.supplierName(),
                         h.operatorId(), h.operatorName(), h.status(), h.totalQty(), h.totalCost(), h.remark(),

@@ -383,13 +383,18 @@ public class SaleAppService {
     }
 
     public List<SaleOrder> list(LocalDate date, int page, int size) {
+        return list(date, null, page, size);
+    }
+
+    public List<SaleOrder> list(LocalDate date, Long warehouseId, int page, int size) {
         Operator op = requireOperator();
         LocalDate d = date == null ? LocalDate.now() : date;
         int p = Math.max(page, 1);
         int s = Math.min(Math.max(size, 1), 100);
         // 店员只看自己的单（Q13「店员看得见自己的业绩」），店主看全部
         Long onlyOp = op.isOwner() ? null : op.id();
-        return saleRepository.list(d.atStartOfDay(), d.plusDays(1).atStartOfDay(), onlyOp, s, (p - 1) * s);
+        return saleRepository.list(d.atStartOfDay(), d.plusDays(1).atStartOfDay(), onlyOp, warehouseId,
+                s, (p - 1) * s);
     }
 
     /**
@@ -405,7 +410,7 @@ public class SaleAppService {
                 .toList();
         return new Receipt(order.orderNo(), order.operatorName(), order.checkoutTime(), lines,
                 order.totalQty(), order.tagAmount(), order.discountAmount(), order.receivedAmount(),
-                order.payType(), order.customerName(), order.remark());
+                order.payType(), order.customerName(), order.customerPhone(), order.remark());
     }
 
     private SaleOrder requireOwnOrder(String orderNo, Operator op, boolean lock) {
@@ -447,6 +452,6 @@ public class SaleAppService {
     public record Receipt(String orderNo, String operatorName, LocalDateTime checkoutTime,
                           List<ReceiptLine> lines, int totalQty, BigDecimal tagAmount,
                           BigDecimal discountAmount, BigDecimal receivedAmount, String payType,
-                          String customerName, String remark) {
+                          String customerName, String customerPhone, String remark) {
     }
 }

@@ -78,9 +78,10 @@ public class InboundController {
 
     @Operation(summary = "入库单列表")
     @GetMapping("/orders")
-    public Result<List<InboundOrder>> list(@RequestParam(defaultValue = "1") int page,
+    public Result<List<InboundOrder>> list(@RequestParam(required = false) Long warehouseId,
+                                           @RequestParam(defaultValue = "1") int page,
                                            @RequestParam(defaultValue = "20") int size) {
-        return Result.ok(inboundAppService.list(page, size));
+        return Result.ok(inboundAppService.list(page, size, warehouseId));
     }
 
     public record CreateRequest(@NotNull Long warehouseId, @NotNull Long supplierId,

@@ -12,6 +12,7 @@ export function isWeChatBrowser() {
 }
 
 let wxScriptPromise = null
+let wxConfiguredUrl = ''
 function loadWeChatSdk() {
   if (window.wx) return Promise.resolve(window.wx)
   if (!wxScriptPromise) {
@@ -28,19 +29,22 @@ function loadWeChatSdk() {
 
 async function scanViaWeChat() {
   const wx = await loadWeChatSdk()
-  const sig = await api.wechatJsSdk(location.href.split('#')[0])
-  await new Promise((resolve, reject) => {
-    wx.config({
-      debug: false,
-      appId: sig.appId,
-      timestamp: sig.timestamp,
-      nonceStr: sig.nonceStr,
-      signature: sig.signature,
-      jsApiList: ['scanQRCode'],
+  const currentUrl = location.href.split('#')[0]
+  if (wxConfiguredUrl !== currentUrl) {
+    const sig = await api.wechatJsSdk(currentUrl)
+    await new Promise((resolve, reject) => {
+      wx.config({
+        debug: false,
+        appId: sig.appId,
+        timestamp: sig.timestamp,
+        nonceStr: sig.nonceStr,
+        signature: sig.signature,
+        jsApiList: ['scanQRCode'],
+      })
+      wx.ready(() => { wxConfiguredUrl = currentUrl; resolve() })
+      wx.error((err) => { wxConfiguredUrl = ''; reject(new Error(err?.errMsg || '微信扫码授权失败')) })
     })
-    wx.ready(() => resolve())
-    wx.error((err) => reject(new Error(err?.errMsg || '微信扫码授权失败')))
-  })
+  }
   return new Promise((resolve, reject) => {
     wx.scanQRCode({
       needResult: 1,
@@ -104,6 +108,7 @@ async function scanViaWebCamera() {
         if (stopped) { s.getTracks().forEach((t) => t.stop()); return }
         stream = s
         video.srcObject = s
+        video.play().catch(() => {})
         const tick = async () => {
           if (stopped) return
           if (video.readyState >= 2) {

@@ -33,7 +33,8 @@ public class OrderCommandController {
     public Result<OrderCommandAppService.Confirmed> sell(@Valid @RequestBody Sell request) {
         return Result.ok(orders.sell(new OrderCommandAppService.Sell(request.requestId().toString(),
                 request.warehouseId(), request.receivedAmount(), request.payType(),
-                request.customerName(), request.customerPhone(), request.remark(), lines(request.lines()))));
+                request.customerName(), request.customerPhone(), request.remark(), lines(request.lines()),
+                Boolean.TRUE.equals(request.force()), request.forceReason())));
     }
 
     private static List<OrderCommandAppService.Line> lines(List<Line> lines) {
@@ -50,7 +51,8 @@ public class OrderCommandController {
                        @NotBlank @Pattern(regexp = "CASH|WECHAT|ALIPAY|CARD") String payType,
                        @Size(max = 32) String customerName, @Size(max = 20) String customerPhone,
                        @Size(max = 255) String remark,
-                       @NotEmpty @Size(max = 200) List<@NotNull @Valid Line> lines) {}
+                       @NotEmpty @Size(max = 200) List<@NotNull @Valid Line> lines,
+                       Boolean force, @Size(max = 160) String forceReason) {}
 
     public record Line(@Size(max = 64) String barcode, @Positive Long skuId, @Min(1) @Max(2000) int qty,
                        @DecimalMin("0.00") @Digits(integer = 6, fraction = 2) BigDecimal purchasePrice) {

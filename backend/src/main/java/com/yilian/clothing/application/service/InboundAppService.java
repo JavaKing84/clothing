@@ -160,10 +160,14 @@ public class InboundAppService {
     }
 
     public List<InboundOrder> list(int page, int size) {
+        return list(page, size, null);
+    }
+
+    public List<InboundOrder> list(int page, int size, Long warehouseId) {
         Operator op = requireOperator();
         int p = Math.max(page, 1);
         int s = Math.min(Math.max(size, 1), 100);
-        return inboundRepository.list(s, (p - 1) * s, op.isOwner() ? null : op.id())
+        return inboundRepository.list(s, (p - 1) * s, op.isOwner() ? null : op.id(), warehouseId)
                 .stream().map(this::visible).toList();
     }
 

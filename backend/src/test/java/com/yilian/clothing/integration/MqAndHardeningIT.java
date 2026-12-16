@@ -316,6 +316,91 @@ class MqAndHardeningIT extends IntegrationTestSupport {
         assertThat(wh2After).isEqualTo(wh2Before + 1);
     }
 
+    @Test
+    void endToEndStoreWalkthroughForceSaleOfflineSyncAndWarehouseScoping() {
+        String owner = login("13800000001");
+        setStock(BARCODE, 1, owner);
+        // 先售出 1 件使库存归零
+        Api zeroSale = post("/api/v1/order-commands/sale", Map.of(
+                "requestId", UUID.randomUUID().toString(),
+                "warehouseId", 1,
+                "receivedAmount", "200.00",
+                "payType", "CASH",
+                "lines", List.of(Map.of("barcode", BARCODE, "qty", 1))
+        ), owner);
+        assertThat(zeroSale.ok()).isTrue();
+        assertThat(stockOf(BARCODE, owner)).isZero();
+
+        // 1. 库存为 0 时，通过 order-commands/sale 携带 force=true 强制出库 + 客户电话
+        Api forceSale = post("/api/v1/order-commands/sale", Map.of(
+                "requestId", UUID.randomUUID().toString(),
+                "warehouseId", 1,
+                "receivedAmount", "200.00",
+                "payType", "CASH",
+                "customerName", "林女士",
+                "customerPhone", "13987250001",
+                "lines", List.of(Map.of("barcode", BARCODE, "qty", 1)),
+                "force", true,
+                "forceReason", "柜台实物先出"
+        ), owner);
+        assertThat(forceSale.ok()).as(forceSale.body().toString()).isTrue();
+        String forceOrderNo = forceSale.data().path("orderNo").asText();
+        assertThat(stockOf(BARCODE, owner)).isEqualTo(-1);
+
+        // 验证小票返回 customerName 与 customerPhone
+        Api receipt = get("/api/v1/sales/orders/" + forceOrderNo + "/receipt", owner);
+        assertThat(receipt.ok()).isTrue();
+        assertThat(receipt.data().path("customerName").asText()).isEqualTo("林女士");
+        assertThat(receipt.data().path("customerPhone").asText()).isEqualTo("13987250001");
+
+        // 2. 验证销售单 & 入库单列表严格按 warehouseId 过滤
+        Api wh1Sales = get("/api/v1/sales/orders?warehouseId=1", owner);
+        assertThat(wh1Sales.data().toString()).contains(forceOrderNo);
+        Api wh2Sales = get("/api/v1/sales/orders?warehouseId=2", owner);
+        assertThat(wh2Sales.data().toString()).doesNotContain(forceOrderNo);
+
+        Api in2 = post("/api/v1/order-commands/inbound", Map.of(
+                "requestId", UUID.randomUUID().toString(),
+                "warehouseId", 2,
+                "supplierId", 1,
+                "lines", List.of(Map.of("barcode", BARCODE, "qty", 2, "purchasePrice", "78.00"))
+        ), owner);
+        assertThat(in2.ok()).isTrue();
+        String inOrder2 = in2.data().path("orderNo").asText();
+        assertThat(get("/api/v1/inbound/orders?warehouseId=2", owner).data().toString()).contains(inOrder2);
+        assertThat(get("/api/v1/inbound/orders?warehouseId=1", owner).data().toString()).doesNotContain(inOrder2);
+
+        // 3. 离线补传验证：旧版 /sync/batch 明确拦截；新版走整单幂等命令 /order-commands/sale
+        setStock(BARCODE, 3, owner);
+        String legacyBatchNo = "BAT-" + UUID.randomUUID().toString().substring(0, 8);
+        Api legacySync = post("/api/v1/sync/batch", Map.of(
+                "batchNo", legacyBatchNo,
+                "deviceId", "DEV-WALKTHROUGH",
+                "warehouseId", 1,
+                "items", List.of(Map.of("clientToken", UUID.randomUUID().toString(),
+                        "deviceSeq", 1, "barcode", BARCODE, "scanType", 2, "quantity", 1))
+        ), owner);
+        assertThat(legacySync.status()).isEqualTo(409);
+
+        String offlineReqId = UUID.randomUUID().toString();
+        Map<String, Object> offlineSale = Map.of(
+                "requestId", offlineReqId,
+                "warehouseId", 1,
+                "receivedAmount", "199.00",
+                "payType", "WECHAT",
+                "lines", List.of(Map.of("barcode", BARCODE, "qty", 1))
+        );
+        Api synced = post("/api/v1/order-commands/sale", offlineSale, owner);
+        assertThat(synced.ok()).as(synced.body().toString()).isTrue();
+        assertThat(stockOf(BARCODE, owner)).isEqualTo(2);
+
+        // 断网重连重复补传同一 requestId：完全幂等，返回同一单号且不重复扣库存
+        Api replay = post("/api/v1/order-commands/sale", offlineSale, owner);
+        assertThat(replay.ok()).isTrue();
+        assertThat(replay.data().path("orderNo").asText()).isEqualTo(synced.data().path("orderNo").asText());
+        assertThat(stockOf(BARCODE, owner)).isEqualTo(2);
+    }
+
     private static String samplePng(int w, int h, Color c) throws Exception {
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
         var g = img.createGraphics();

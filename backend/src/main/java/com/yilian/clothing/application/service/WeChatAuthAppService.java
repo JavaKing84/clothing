@@ -5,6 +5,7 @@ import com.yilian.clothing.common.ResultCode;
 import com.yilian.clothing.domain.model.Operator;
 import com.yilian.clothing.domain.model.UserAccount;
 import com.yilian.clothing.domain.repository.SupportRepository;
+import com.yilian.clothing.infrastructure.cache.RateLimiter;
 import com.yilian.clothing.infrastructure.security.AuthContext;
 import com.yilian.clothing.infrastructure.wechat.WeChatClient;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -36,13 +37,16 @@ public class WeChatAuthAppService {
     private final SupportRepository supportRepository;
     private final AuthAppService authAppService;
     private final StringRedisTemplate redis;
+    private final RateLimiter rateLimiter;
 
     public WeChatAuthAppService(WeChatClient weChatClient, SupportRepository supportRepository,
-                                AuthAppService authAppService, StringRedisTemplate redis) {
+                                AuthAppService authAppService, StringRedisTemplate redis,
+                                RateLimiter rateLimiter) {
         this.weChatClient = weChatClient;
         this.supportRepository = supportRepository;
         this.authAppService = authAppService;
         this.redis = redis;
+        this.rateLimiter = rateLimiter;
     }
 
     public Map<String, Object> config() {
@@ -63,6 +67,9 @@ public class WeChatAuthAppService {
 
     public AuthAppService.LoginResult bind(String ticket, String phone, String password) {
         requireEnabled();
+        if (!rateLimiter.allow("wx:bind:" + phone, 10, 0.2)) {
+            throw BizException.of(ResultCode.RATE_LIMITED);
+        }
         String openid = redis.opsForValue().get(BIND_KEY + ticket);
         if (openid == null) {
             throw BizException.of(ResultCode.PARAM_ERROR, "微信授权已过期，请从公众号菜单重新进入");
@@ -84,7 +91,7 @@ public class WeChatAuthAppService {
 
     public WeChatClient.JsSdkConfig jsSdk(String url) {
         requireEnabled();
-        if (url == null || !url.startsWith("http")) {
+        if (url == null || !url.startsWith("http") || url.length() > 1024) {
             throw BizException.of(ResultCode.PARAM_ERROR, "url 不合法");
         }
         // 签名用的 url 不含 # 及其后部分（微信规定）

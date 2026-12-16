@@ -4,6 +4,10 @@ import { useRoute, useRouter } from 'vue-router'
 import { api, session } from '../api'
 import { toast } from '../toast'
 
+const props = defineProps({
+  warehouseId: { type: Number, default: 1 },
+  warehouses: { type: Array, default: () => [] },
+})
 const route = useRoute()
 const router = useRouter()
 const type = route.params.type
@@ -16,6 +20,7 @@ const canSeeCost = session.can('stock:cost:read')
 
 const payLabels = { CASH: '现金', WECHAT: '微信', ALIPAY: '支付宝', CARD: '银行卡' }
 const money = (n) => Number(n || 0).toFixed(2)
+const warehouseName = (id) => props.warehouses.find((w) => w.id === id)?.warehouseName || `仓库 ${id}`
 
 onMounted(async () => {
   try {
@@ -66,7 +71,9 @@ function doPrint() {
           <div>单号：{{ doc.orderNo }}</div>
           <div>导购：{{ doc.operatorName }}</div>
           <div>时间：{{ (doc.checkoutTime || '').replace('T', ' ').slice(0, 19) }}</div>
-          <div v-if="doc.customerName">顾客：{{ doc.customerName }}</div>
+          <div v-if="doc.customerName || doc.customerPhone">
+            顾客：{{ doc.customerName || '散客' }} {{ doc.customerPhone || '' }}
+          </div>
         </div>
         <table class="ptable">
           <thead>
@@ -94,7 +101,7 @@ function doPrint() {
       <template v-else-if="type === 'inbound'">
         <div class="meta">
           <div>入库单号：{{ doc.orderNo }}</div>
-          <div>仓库：{{ doc.warehouseName }} · 供货商：{{ doc.supplierName }}</div>
+          <div>仓库：{{ warehouseName(doc.warehouseId) }} · 供货商：{{ doc.supplierName }}</div>
           <div>操作人：{{ doc.operatorName }} · 状态：{{ doc.status }}</div>
           <div>时间：{{ (doc.submitTime || doc.createTime || '').replace('T', ' ').slice(0, 19) }}</div>
         </div>
@@ -112,7 +119,7 @@ function doPrint() {
               <td class="mono">{{ l.barcode }}</td>
               <td class="r num">{{ l.qty }}</td>
               <td v-if="canSeeCost" class="r num">¥{{ money(l.purchasePrice) }}</td>
-              <td v-if="canSeeCost" class="r num">¥{{ money(l.amount) }}</td>
+              <td v-if="canSeeCost" class="r num">¥{{ money(Number(l.purchasePrice || 0) * Number(l.qty || 0)) }}</td>
             </tr>
           </tbody>
         </table>

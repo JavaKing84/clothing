@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, OfflineError, session } from '../api'
 import { enqueue, flush } from '../order-queue'
@@ -30,6 +30,8 @@ const invoice = ref('')
 const customerName = ref('')
 const customerPhone = ref('')
 const recentOrders = ref([])
+const forceSale = ref(false)
+const forceReason = ref('')
 
 const qty = computed(() => lines.value.reduce((sum, line) => sum + line.qty, 0))
 const money = computed(() => lines.value.some((line) => line.amount == null) ? null :
@@ -44,9 +46,13 @@ const candidateShort = computed(() => {
 
 async function loadRecent() {
   try {
-    recentOrders.value = inbound.value ? await api.inboundOrders(1, 8) : await api.saleOrders()
+    recentOrders.value = inbound.value
+      ? await api.inboundOrders(1, 8, props.warehouseId)
+      : await api.saleOrders('', props.warehouseId)
   } catch { /* 离线时不强求 */ }
 }
+
+watch(() => props.warehouseId, loadRecent)
 
 onMounted(async () => {
   barcodeEl.value?.focus()
@@ -138,6 +144,12 @@ async function add() {
   if (inbound.value) {
     lines.value.push({ ...line, qty: count, purchasePrice: unitCost })
   } else {
+    if (candidateShort.value) {
+      const reason = window.prompt('库存不足，确定按实物在店强制出库吗？请输入原因：', forceReason.value || '柜台实物先出库')
+      if (reason === null) return
+      forceSale.value = true
+      forceReason.value = reason.trim() || '柜台实物先出库'
+    }
     const existing = lines.value.find((l) => (line.skuId && l.skuId === line.skuId) || (line.barcode && l.barcode === line.barcode))
     if (existing) {
       existing.qty += 1
@@ -150,6 +162,21 @@ async function add() {
   quantity.value = 1
   await nextTick()
   barcodeEl.value?.focus()
+}
+
+function undoLast() {
+  if (!lines.value.length) return
+  if (inbound.value) {
+    lines.value.pop()
+  } else {
+    const last = lines.value[lines.value.length - 1]
+    if (last.qty > 1) last.qty -= 1
+    else lines.value.pop()
+  }
+  if (!lines.value.length) {
+    forceSale.value = false
+    forceReason.value = ''
+  }
 }
 
 function beginSubmit() {
@@ -172,13 +199,20 @@ async function submit() {
       toast.err('请手工填写实收金额，最多两位小数')
       return
     }
+    if (money.value != null && Number(receivedAmount.value) > Number(money.value)) {
+      toast.err('实收金额不得高于吊牌合计')
+      return
+    }
     body = { ...body, receivedAmount: receivedAmount.value, payType: payType.value,
-      customerName: customerName.value || null, customerPhone: customerPhone.value || null, remark: remark.value }
+      customerName: customerName.value || null, customerPhone: customerPhone.value || null, remark: remark.value,
+      force: forceSale.value, forceReason: forceSale.value ? forceReason.value : null }
   }
   saving.value = true
   try {
     await enqueue(props.kind, body)
     lines.value = []
+    forceSale.value = false
+    forceReason.value = ''
     showPay.value = false
     remark.value = ''
     invoice.value = ''
@@ -256,7 +290,7 @@ async function reportLossFromCandidate() {
       <section class="card pad">
         <div class="spread">
           <h3>本单 {{ qty }} 件</h3>
-          <button class="btn" :disabled="!qty || saving || showPay" @click="lines.pop()">撤销上一扫</button>
+          <button class="btn" :disabled="!qty || saving || showPay" @click="undoLast">撤销上一扫</button>
         </div>
         <ul class="lines">
           <li v-for="(line, index) in lines" :key="index" class="spread">
@@ -301,7 +335,10 @@ async function reportLossFromCandidate() {
     <section v-if="showPay" class="mask">
       <form class="card pad pay" @submit.prevent="submit">
         <h3>确认出库</h3>
-        <p v-if="money != null">吊牌合计：¥{{ money }}</p>
+        <div v-if="money != null" class="spread">
+          <span>吊牌合计：¥{{ money }}</span>
+          <button type="button" class="btn-ghost" @click="receivedAmount = money">按吊牌价填入</button>
+        </div>
         <label>实收金额<input v-model.trim="receivedAmount" required inputmode="decimal" /></label>
         <label>支付方式<select v-model="payType">
           <option value="WECHAT">微信</option><option value="ALIPAY">支付宝</option>

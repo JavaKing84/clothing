@@ -53,7 +53,9 @@ public class OrderCommandAppService {
             Line l = cmd.lines().get(i);
             sale.addItem(order.orderNo(), l.barcode(), l.skuId(), l.qty(),
                     java.util.UUID.nameUUIDFromBytes((operator + ":" + cmd.requestId() + ":" + i)
-                            .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString(), false, null);
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString(),
+                    cmd.force(), cmd.force() ? (cmd.forceReason() == null || cmd.forceReason().isBlank()
+                            ? "柜台实物在店强制出库" : cmd.forceReason().strip()) : null);
         }
         sale.checkout(order.orderNo(), new SaleAppService.CheckoutCmd(cmd.receivedAmount(), null,
                 cmd.payType(), cmd.customerName(), cmd.customerPhone(), cmd.remark()));
@@ -78,6 +80,13 @@ public class OrderCommandAppService {
     public record Confirmed(String orderNo) {}
     public record Receive(String requestId, long warehouseId, long supplierId, String remark, List<Line> lines) {}
     public record Sell(String requestId, long warehouseId, BigDecimal receivedAmount, String payType,
-                       String customerName, String customerPhone, String remark, List<Line> lines) {}
+                       String customerName, String customerPhone, String remark, List<Line> lines,
+                       boolean force, String forceReason) {
+        public Sell(String requestId, long warehouseId, BigDecimal receivedAmount, String payType,
+                    String customerName, String customerPhone, String remark, List<Line> lines) {
+            this(requestId, warehouseId, receivedAmount, payType, customerName, customerPhone, remark, lines,
+                    false, null);
+        }
+    }
     public record Line(String barcode, Long skuId, int qty, BigDecimal purchasePrice) {}
 }

@@ -18,7 +18,11 @@ public interface SaleRepository {
 
     Optional<SaleOrder> findById(long id, boolean withCost);
 
-    List<SaleOrder> list(LocalDateTime from, LocalDateTime to, Long operatorId, int limit, int offset);
+    List<SaleOrder> list(LocalDateTime from, LocalDateTime to, Long operatorId, Long warehouseId, int limit, int offset);
+
+    default List<SaleOrder> list(LocalDateTime from, LocalDateTime to, Long operatorId, int limit, int offset) {
+        return list(from, to, operatorId, null, limit, offset);
+    }
 
     /** 加购：已存在同 SKU 时 +qty，否则插入。返回明细行 ID。 */
     long upsertItem(long orderId, long skuId, long spuId, String spuNo, String spuName, String size, String color,

@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, session } from './api'
 import { flush, queueVersion, orders, orderScope, retry, removeConflict } from './order-queue'
+import { isWeChatBrowser } from './scanner'
 import { toast, toasts } from './toast'
 
 const route = useRoute()
@@ -15,6 +16,8 @@ const warehouseError = ref('')
 const queue = ref([])
 const showQueue = ref(false)
 const legacy = ref(false)
+const online = ref(typeof navigator === 'undefined' ? true : navigator.onLine)
+const inWeChat = isWeChatBrowser()
 const alertCount = ref(0)
 const pending = computed(() => queue.value.filter((r) => r.state !== 'done').length)
 
@@ -89,14 +92,23 @@ watch(queueVersion, refreshQueue)
 watch(warehouseId, refreshAlertCount)
 
 let timer
+function handleOnline() {
+  online.value = true
+  syncNow()
+}
+function handleOffline() {
+  online.value = false
+}
 onMounted(() => {
-  window.addEventListener('online', syncNow)
+  window.addEventListener('online', handleOnline)
+  window.addEventListener('offline', handleOffline)
   window.addEventListener('focus', syncNow)
   timer = setInterval(syncNow, 20000)
   try { legacy.value = JSON.parse(localStorage.getItem('yl.offline.queue') || '[]').length > 0 } catch { /* old data untouched */ }
 })
 onUnmounted(() => {
-  window.removeEventListener('online', syncNow)
+  window.removeEventListener('online', handleOnline)
+  window.removeEventListener('offline', handleOffline)
   window.removeEventListener('focus', syncNow)
   clearInterval(timer)
 })
@@ -113,8 +125,19 @@ function switchWarehouse(e) {
 }
 
 function logout() {
+  sessionStorage.setItem('yl.manualLogout', '1')
   session.clear()
   router.push('/login')
+}
+
+async function unbindWeChat() {
+  if (!window.confirm('解绑后下次从公众号进入需要重新用手机号验证，确认解绑？')) return
+  try {
+    await api.wechatUnbind()
+    toast.ok('已解绑当前账号微信')
+  } catch (e) {
+    toast.err(e.message)
+  }
 }
 
 async function retryRow(id) {
@@ -133,7 +156,7 @@ function printOrder(r) {
 
 <template>
   <div v-if="isBare" class="bare-wrap">
-    <router-view :warehouse-id="warehouseId || 1" />
+    <router-view :warehouse-id="warehouseId || 1" :warehouses="warehouses" />
   </div>
   <div v-else class="shell">
     <aside class="side">
@@ -146,10 +169,16 @@ function printOrder(r) {
       </nav>
       <div class="side-foot">
         <span>{{ user?.nickname }} · {{ user?.roleLabel }}</span>
-        <button class="btn-ghost" @click="logout">退出登录</button>
+        <div class="row">
+          <button v-if="inWeChat" class="btn-ghost" @click="unbindWeChat">解绑微信</button>
+          <button class="btn-ghost" @click="logout">退出登录</button>
+        </div>
       </div>
     </aside>
     <main class="main">
+      <div v-if="!online" class="offline-bar" role="alert">
+        当前处于断网离线模式：确认开单/入库将暂存本机，恢复 WiFi 后自动补传入账。
+      </div>
       <header class="top spread">
         <h1>{{ route.meta.title }}</h1>
         <div class="row top-actions">
@@ -204,6 +233,7 @@ function printOrder(r) {
 .side-foot { margin-top:auto }
 .queue { padding:14px;margin-bottom:14px }
 .queue-row { display:grid;gap:4px;padding:8px 0;border-top:1px solid var(--line);overflow-wrap:anywhere }
+.offline-bar { padding:8px 12px;margin-bottom:12px;border-radius:8px;background:#fff7ed;border:1px solid #d97706;color:#9a3412;font-size:13px }
 @media(max-width:720px) {
   .shell { grid-template-columns:minmax(0,1fr) }
   .side { border-right:0;border-bottom:1px solid var(--line);padding:10px;gap:8px;position:sticky;top:0;z-index:20 }

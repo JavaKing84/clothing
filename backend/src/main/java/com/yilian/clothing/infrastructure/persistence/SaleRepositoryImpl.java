@@ -91,18 +91,29 @@ public class SaleRepositoryImpl extends JdbcSupport implements SaleRepository {
     }
 
     @Override
-    public List<SaleOrder> list(LocalDateTime from, LocalDateTime to, Long operatorId, int limit, int offset) {
+    public List<SaleOrder> list(LocalDateTime from, LocalDateTime to, Long operatorId, Long warehouseId,
+                                int limit, int offset) {
         StringBuilder sql = new StringBuilder(HEADER_SQL + " WHERE create_time >= ? AND create_time < ?");
+        java.util.List<Object> args = new java.util.ArrayList<>(java.util.List.of(from, to));
+        if (warehouseId != null) {
+            sql.append(" AND warehouse_id = ?");
+            args.add(warehouseId);
+        }
         if (operatorId != null) {
             sql.append(" AND operator_id = ?");
+            args.add(operatorId);
+            args.add(limit);
+            args.add(offset);
             List<SaleOrder> rows = queryList(sql + " ORDER BY create_time DESC LIMIT ? OFFSET ?", HEADER,
-                    from, to, operatorId, limit, offset);
+                    args.toArray());
             return rows.stream().map(h -> new SaleOrder(h.id(), h.orderNo(), h.warehouseId(),
                     h.operatorId(), h.operatorName(), h.status(), h.totalQty(), h.tagAmount(),
                     h.discountAmount(), h.receivedAmount(), null, h.payType(), h.customerName(),
                     h.customerPhone(), h.remark(), h.checkoutTime(), h.createTime(), h.items())).toList();
         }
-        return queryList(sql + " ORDER BY create_time DESC LIMIT ? OFFSET ?", HEADER, from, to, limit, offset);
+        args.add(limit);
+        args.add(offset);
+        return queryList(sql + " ORDER BY create_time DESC LIMIT ? OFFSET ?", HEADER, args.toArray());
     }
 
     @Override

@@ -94,9 +94,10 @@ public class SaleController {
     @GetMapping("/orders")
     public Result<List<SaleOrder>> list(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(required = false) Long warehouseId,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return Result.ok(saleAppService.list(date, page, size));
+        return Result.ok(saleAppService.list(date, warehouseId, page, size));
     }
 
     public record OpenRequest(Long warehouseId, String remark) {

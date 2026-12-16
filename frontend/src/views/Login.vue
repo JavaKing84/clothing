@@ -22,6 +22,7 @@ async function submit() {
       ? await api.wechatBind({ bindTicket: bindTicket.value, phone: phone.value.trim(), password: password.value })
       : await api.login(phone.value.trim(), password.value)
     session.save(data.token, data.user)
+    sessionStorage.removeItem('yl.manualLogout')
     toast.ok(bindTicket.value ? '微信绑定成功，下次进公众号免密登录' : `欢迎回来，${data.user.nickname || data.user.phone}`)
     // 清掉 URL 上的一次性微信 code 参数
     if (location.search.includes('code=')) {
@@ -57,6 +58,7 @@ onMounted(async () => {
       const res = await api.wechatLogin(code)
       if (res.bound && res.session) {
         session.save(res.session.token, res.session.user)
+        sessionStorage.removeItem('yl.manualLogout')
         history.replaceState(null, '', location.pathname + '#/home')
         toast.ok(`微信免密登录成功，${res.session.user.nickname}`)
         router.push('/home')
@@ -71,6 +73,9 @@ onMounted(async () => {
     } finally {
       loading.value = false
     }
+  } else if (inWeChat && wxEnabled.value && sessionStorage.getItem('yl.manualLogout') !== '1') {
+    // 从公众号菜单首次打开 H5 时自动走 snsapi_base 静默授权
+    startWeChatOAuth()
   }
 })
 </script>
