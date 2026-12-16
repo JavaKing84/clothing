@@ -82,11 +82,15 @@ services:
       JWT_SECRET: ${JWT_SECRET:?请在 .env 配置随机 JWT 密钥}
       BOOTSTRAP_ACCOUNTS: ${BOOTSTRAP_ACCOUNTS:-[]}
       CORS_ORIGINS: ${CORS_ORIGINS:-https://localhost,capacitor://localhost}
-      # AI 试衣（可选）：OpenAI 兼容图像端点；不配置则试衣功能提示未配置
+      # AI 试衣（可选）：OpenAI 兼容图像端点；不配置且开启 demo-fallback 时走本地演示预览
       AI_TRYON_BASE_URL: ${AI_TRYON_BASE_URL:-}
       AI_TRYON_API_KEY: ${AI_TRYON_API_KEY:-}
       AI_TRYON_MODEL: ${AI_TRYON_MODEL:-gpt-image-1}
       AI_TRYON_DAILY_QUOTA: ${AI_TRYON_DAILY_QUOTA:-20}
+      AI_TRYON_DEMO_FALLBACK: ${AI_TRYON_DEMO_FALLBACK:-true}
+      # 微信公众号（可选）：用于微信菜单打开 H5 免密登录与 JS-SDK 扫码
+      WX_APP_ID: ${WX_APP_ID:-}
+      WX_APP_SECRET: ${WX_APP_SECRET:-}
     ports:
       - "127.0.0.1:${API_PORT:-18081}:8080"
     depends_on:

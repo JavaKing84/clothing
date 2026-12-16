@@ -48,12 +48,13 @@ public class TryOnController {
         return Result.ok(tryOnAppService.status());
     }
 
-    @Operation(summary = "发起试衣", description = "spuNo 可空（外部服装图）；同步返回，耗时 10~60 秒")
+    @Operation(summary = "发起试衣（异步入队）", description = "spuNo 与 garmentImage 至少提供一个；立即返回 QUEUED 任务号")
     @PostMapping("/tasks")
     public Result<TryOnAppService.TryOnView> create(@Valid @RequestBody CreateRequest request) {
         Operator operator = AuthContext.current();
         return Result.ok(tryOnAppService.create(operator, new TryOnAppService.CreateCmd(
-                request.spuNo(), request.garmentImage(), request.modelImage(), request.prompt())));
+                request.spuNo(), request.garmentImage(), request.modelImage(),
+                request.modelSource(), request.prompt(), request.saveCover())));
     }
 
     @Operation(summary = "任务详情（含结果图）")
@@ -71,8 +72,10 @@ public class TryOnController {
 
     public record CreateRequest(
             @Size(max = 32) String spuNo,
-            @NotBlank String garmentImage,
+            String garmentImage,
             @NotBlank String modelImage,
-            @Size(max = 500) String prompt) {
+            @Size(max = 16) String modelSource,
+            @Size(max = 500) String prompt,
+            Boolean saveCover) {
     }
 }

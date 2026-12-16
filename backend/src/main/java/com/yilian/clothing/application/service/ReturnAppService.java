@@ -62,9 +62,7 @@ public class ReturnAppService {
                 cmd.restock(), cmd.reason(), op.id(), op.nickname());
 
         for (Item item : cmd.items()) {
-            SkuView sku = catalogRepository.findSkuByBarcode(item.barcode(), true)
-                    .orElseThrow(() -> BizException.of(ResultCode.BARCODE_UNKNOWN)
-                            .with("barcode", item.barcode()));
+            SkuView sku = resolveSku(item.barcode(), item.skuId());
             String flowNo = null;
             if (cmd.restock()) {
                 // restock=false 表示"退货但不回架"（比如拆了吊牌、有污渍），直接报损
@@ -100,10 +98,26 @@ public class ReturnAppService {
         return op;
     }
 
+    private SkuView resolveSku(String barcode, Long skuId) {
+        if (skuId != null) {
+            return catalogRepository.findSkuById(skuId, true)
+                    .orElseThrow(() -> BizException.of(ResultCode.SKU_NOT_FOUND));
+        }
+        if (barcode == null || barcode.isBlank()) {
+            throw BizException.of(ResultCode.PARAM_ERROR, "请扫码或选择一个商品规格");
+        }
+        String code = barcode.strip();
+        return catalogRepository.findSkuByBarcode(code, true)
+                .orElseThrow(() -> BizException.of(ResultCode.BARCODE_UNKNOWN).with("barcode", code));
+    }
+
     public record Cmd(String saleOrderNo, long warehouseId, String returnType, boolean restock,
                       String reason, List<Item> items) {
     }
 
-    public record Item(String barcode, int qty, BigDecimal refundAmount) {
+    public record Item(String barcode, Long skuId, int qty, BigDecimal refundAmount) {
+        public Item(String barcode, int qty, BigDecimal refundAmount) {
+            this(barcode, null, qty, refundAmount);
+        }
     }
 }

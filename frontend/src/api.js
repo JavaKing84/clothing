@@ -113,42 +113,90 @@ async function request(method, path, body, options = {}) {
 export const api = {
   get: (p, o) => request('GET', p, null, o),
   post: (p, b, o) => request('POST', p, b, o),
+  put: (p, b, o) => request('PUT', p, b, o),
 
-  // ---- 认证与元数据 ----
+  // ---- 认证与微信 ----
   login: (phone, password) => request('POST', '/api/v1/auth/login', { phone, password }),
   me: () => request('GET', '/api/v1/auth/me'),
   warehouses: () => request('GET', '/api/v1/warehouses'),
+  wechatConfig: () => request('GET', '/api/v1/auth/wechat/config'),
+  wechatLogin: (code) => request('POST', '/api/v1/auth/wechat/login', { code }),
+  wechatBind: (body) => request('POST', '/api/v1/auth/wechat/bind', body),
+  wechatUnbind: () => request('POST', '/api/v1/wechat/unbind'),
+  wechatJsSdk: (url) => request('GET', '/api/v1/wechat/jssdk?' + new URLSearchParams({ url })),
 
-  // ---- 收银 ----
+  // ---- 商品与库存 ----
   matrix: (warehouseId, filters = {}, options) => request('GET',
     '/api/v1/stock/matrix?' + new URLSearchParams({ warehouseId, ...filters }), null, options),
+  alerts: (warehouseId) => request('GET', `/api/v1/stock/alerts?warehouseId=${warehouseId}`),
   meta: () => request('GET', '/api/v1/meta'),
   suppliers: () => request('GET', '/api/v1/catalog/suppliers'),
+  products: (params = {}) => request('GET', '/api/v1/catalog/products?' + new URLSearchParams(params)),
+  productDetail: (spuNo) => request('GET', '/api/v1/catalog/products/' + encodeURIComponent(spuNo)),
+  updateProductPrice: (spuNo, body) => request('PUT', '/api/v1/catalog/products/' + encodeURIComponent(spuNo), body),
+  getProductCover: (spuNo) => request('GET', `/api/v1/catalog/products/${encodeURIComponent(spuNo)}/cover`),
+  saveProductCover: (spuNo, coverImage) =>
+    request('PUT', `/api/v1/catalog/products/${encodeURIComponent(spuNo)}/cover`, { coverImage }),
   search: (keyword) => request('GET', '/api/v1/catalog/search?' + new URLSearchParams({ keyword })),
   submitOrder: (kind, body) => request('POST', '/api/v1/order-commands/' + kind, body),
   resolve: (barcode, warehouseId) =>
     request('GET', '/api/v1/catalog/resolve?' + new URLSearchParams({ barcode, warehouseId }),
       null, { timeout: 3500 }),
 
-  // ---- 报表与流水 ----
-  byClerk: (warehouseId) => request('GET', '/api/v1/reports/by-clerk?' + new URLSearchParams({ warehouseId })),
+  // ---- 单据查询与打印 ----
+  saleOrders: (date) => request('GET', '/api/v1/sales/orders?' + new URLSearchParams(date ? { date } : {})),
+  saleReceipt: (orderNo) => request('GET', `/api/v1/sales/orders/${encodeURIComponent(orderNo)}/receipt`),
+  inboundOrders: (page = 1, size = 20) => request('GET', `/api/v1/inbound/orders?page=${page}&size=${size}`),
+  inboundDetail: (orderNo) => request('GET', `/api/v1/inbound/orders/${encodeURIComponent(orderNo)}`),
+
+  // ---- 盘点、挂账、退换货与调拨 ----
+  listStocktakes: (warehouseId) => request('GET', '/api/v1/stocktakes?' + new URLSearchParams(warehouseId ? { warehouseId } : {})),
+  createStocktake: (warehouseId) => request('POST', '/api/v1/stocktakes', { warehouseId }),
+  stocktakeDetail: (taskNo) => request('GET', `/api/v1/stocktakes/${encodeURIComponent(taskNo)}`),
+  stocktakeScan: (taskNo, body) => request('POST', `/api/v1/stocktakes/${encodeURIComponent(taskNo)}/scan`, body),
+  stocktakeDiff: (taskNo) => request('GET', `/api/v1/stocktakes/${encodeURIComponent(taskNo)}/diff`),
+  stocktakeFinish: (taskNo) => request('POST', `/api/v1/stocktakes/${encodeURIComponent(taskNo)}/finish`),
+  listLoss: (status = '') => request('GET', '/api/v1/loss-cases?' + new URLSearchParams(status ? { status } : {})),
+  openLoss: (body) => request('POST', '/api/v1/loss-cases', body),
+  closeLoss: (caseNo, deduct = true) => request('POST', `/api/v1/loss-cases/${encodeURIComponent(caseNo)}/close?deduct=${deduct}`),
+  listReturns: (page = 1, size = 30) => request('GET', `/api/v1/returns?page=${page}&size=${size}`),
+  createReturn: (body) => request('POST', '/api/v1/returns', body),
+  listTransfers: (page = 1, size = 30) => request('GET', `/api/v1/transfers?page=${page}&size=${size}`),
+  createTransfer: (body) => request('POST', '/api/v1/transfers', body),
+
+  // ---- 报表、流水与员工管理 ----
+  byClerk: (warehouseId, params = {}) =>
+    request('GET', '/api/v1/reports/by-clerk?' + new URLSearchParams({ warehouseId, ...params })),
+  bySupplier: (warehouseId, params = {}) =>
+    request('GET', '/api/v1/reports/by-supplier?' + new URLSearchParams({ warehouseId, ...params })),
   overview: (warehouseId) => request('GET', `/api/v1/reports/overview?warehouseId=${warehouseId}`),
-  profit: (warehouseId) => request('GET', `/api/v1/reports/profit?warehouseId=${warehouseId}`),
-  ranking: (warehouseId, dim = 'qty') =>
-    request('GET', `/api/v1/reports/ranking?warehouseId=${warehouseId}&dim=${dim}`),
+  profit: (warehouseId, params = {}) =>
+    request('GET', '/api/v1/reports/profit?' + new URLSearchParams({ warehouseId, ...params })),
+  ranking: (warehouseId, dim = 'qty', params = {}) =>
+    request('GET', '/api/v1/reports/ranking?' + new URLSearchParams({ warehouseId, dim, ...params })),
+  slowMoving: (warehouseId, days = 30) =>
+    request('GET', `/api/v1/reports/slow-moving?warehouseId=${warehouseId}&days=${days}`),
+  trend: (warehouseId) => request('GET', `/api/v1/reports/trend?warehouseId=${warehouseId}`),
   ledger: (params) => request('GET', '/api/v1/ledger?' + new URLSearchParams(params)),
+  reverseFlow: (flowNo, reason) =>
+    request('POST', `/api/v1/ledger/${encodeURIComponent(flowNo)}/reverse`, { reason }),
+  users: () => request('GET', '/api/v1/users'),
+  createUser: (body) => request('POST', '/api/v1/users', body),
+  setUserStatus: (id, enabled) => request('POST', `/api/v1/users/${id}/status`, { enabled }),
+  resetUserPassword: (id, password) => request('POST', `/api/v1/users/${id}/password`, { password }),
 
   // ---- AI 试衣 ----
   tryonStatus: () => request('GET', '/api/v1/tryon/status'),
-  tryonCreate: (body) => request('POST', '/api/v1/tryon/tasks', body, { timeout: 180000 }),
+  tryonCreate: (body) => request('POST', '/api/v1/tryon/tasks', body, { timeout: 30000 }),
   tryonTasks: (page = 1, size = 20) =>
     request('GET', '/api/v1/tryon/tasks?' + new URLSearchParams({ page, size })),
   tryonTask: (id) => request('GET', '/api/v1/tryon/tasks/' + id),
 }
 
 /** 导出 xlsx：必须带 token，所以不能直接 window.open 一个链接。 */
-export async function downloadExport(kind, warehouseId) {
-  const resp = await fetch(apiUrl(`/api/v1/reports/export?type=${kind}&warehouseId=${warehouseId}`), {
+export async function downloadExport(kind, warehouseId, params = {}) {
+  const qs = new URLSearchParams({ type: kind, warehouseId, ...params })
+  const resp = await fetch(apiUrl(`/api/v1/reports/export?${qs}`), {
     headers: session.token ? { Authorization: 'Bearer ' + session.token } : {},
   })
   if (!resp.ok) throw new BizError(resp.status, '导出失败')

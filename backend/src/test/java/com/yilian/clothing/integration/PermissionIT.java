@@ -84,8 +84,9 @@ class PermissionIT extends IntegrationTestSupport {
                 java.util.Map.of("phone", "13900000001", "password", "123456"), null)
                 .data().path("user").path("permissions");
 
-        assertThat(ownerPerms.size()).isEqualTo(15);
-        assertThat(clerkPerms.size()).isEqualTo(9);
+        assertThat(ownerPerms.size()).isEqualTo(16);
+        assertThat(clerkPerms.size()).isEqualTo(10);
+        assertThat(clerkPerms.toString()).contains("tryon:use");
         assertThat(clerkPerms.toString()).doesNotContain("report:profit");
     }
 }

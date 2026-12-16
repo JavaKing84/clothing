@@ -97,15 +97,15 @@
 | 59 | 今日/周/月销量金额、销量排行、滞销、按供货商、按店员、毛利 | `/reports/overview`、`/ranking`、`/slow-moving`、`/by-supplier`、`/by-clerk`、`/profit` | 实测六个接口均 200；`profit` 含 `margin` |
 | 60 | 流水能查一年以上 | `inv_stock_flow`（`(warehouse_id,create_time)` 索引），分页查询 | `/ledger?start=&end=` 分页；数据只追加不删 |
 | 61 | 按款式/日期/操作人/出入库筛选 | `GET /ledger` 的 `spuNo/start/end/operatorId/flowType` | `LedgerController.query` |
-| 62 | 可撤销且留痕 | `POST /ledger/{flowNo}/reverse` 追加反向流水（不删原记录） | `LedgerAppService.reverse`；店员仅可撤自己 24h 内（Q69） |
-| 63 | 需要导出 Excel | `GET /reports/export`（POI 生成 xlsx） | `ANS` 第 15 节（zip 头 PK + spreadsheetml） |
-| 64 | 要打印：进货单/销售小票/盘点表 | 销售小票 `GET /sales/orders/{no}/receipt`；进货单与盘点单目前只提供数据结构（前端打印视图未做） | **部分实现，见 Stage_Report「未完成项」** |
+| 62 | 可撤销且留痕 | `POST /ledger/{flowNo}/reverse` 追加反向流水 + 前端 `Ledger.vue` 撤销按钮 | `LedgerAppService.reverse`；店员仅可撤自己 24h 内（Q69） |
+| 63 | 需要导出 Excel | `GET /reports/export`（POI 生成 xlsx）+ `Report.vue` 三类导出按钮 | `ANS` 第 15 节（zip 头 PK + spreadsheetml） |
+| 64 | 要打印：进货单/销售小票/盘点表 | `PrintDoc.vue` 支持销售小票/进货单/盘点表 58mm 热敏与 A4 版式 `@media print` | `SaleController.receipt` / `InboundController.detail` / `StocktakeController.detail` |
 
 ## 九、技术形态（Q65–Q70）
 
 | Q | 需求要点 | 实现位置 | 证据 |
 |---|---|---|---|
-| 65 | 希望以微信公众号形式使用 | 交付为 H5 单页应用，可直接挂公众号菜单/微信内打开（未接入微信 OAuth） | `frontend` 部署于 Nginx；**未做公众号授权，见未完成项** |
+| 65 | 希望以微信公众号 / 免上架 App 使用 | 公众号 OAuth `snsapi_base` + openid 绑定（`WeChatController`）+ JS-SDK 扫码 + PWA 免上架（`manifest.webmanifest`/`sw.js`） | `WeChatClientTest` + `FeatureFlowIT` + `frontend/dist` 构建通过 |
 | 66 | 需要登录 | JWT（`JwtAuthFilter`），token 24h | `ANS` 第 2 节 |
 | 67 | 手机号 + 密码 | `POST /auth/login`，PBKDF2 加盐存储 | 错误密码返回 `4001` 且不暴露手机号是否存在 |
 | 68 | **店员不能看进价和利润** | 三层防御（ADR-06） | `PermissionIT` 三个用例 |
@@ -127,8 +127,8 @@
 
 ## 统计
 
-- 需求条目：76
-- 完全实现：71
-- 部分实现（已在交付说明中标注）：3 → Q64（打印视图）、Q65（公众号授权）、Q4（城市仅作调研信息，不入库）
+- 需求条目：76（+ 新增 AI 试衣异步队列与款式主图联动）
+- 完全实现：75
+- 仅作调研信息不入库：1 → Q4（城市信息，时区固定 `Asia/Shanghai`）
 - 明确不做（与 Q73 一致）：线上卖货、会员积分、财务对账
-- 自动化证据：Java 单测 15 + 集成测试 12 = **27 项**，全部通过；Python 侧另有 41 项 pytest + 37 项验收（独立实现，互不复用代码）
+- 自动化证据：Java 单测 22 + 集成测试 15 = **37 项**（含真 MySQL 8.0 + Redis），全部通过；前端 Vite 构建通过

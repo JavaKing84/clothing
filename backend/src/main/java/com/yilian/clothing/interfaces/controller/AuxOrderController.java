@@ -42,7 +42,7 @@ public class AuxOrderController {
     @RequirePermission(Permission.SALE_CREATE)
     public Result<Map<String, String>> createReturn(@Valid @RequestBody ReturnRequest request) {
         List<ReturnAppService.Item> items = request.items().stream()
-                .map(i -> new ReturnAppService.Item(i.barcode(), i.qty(), i.refundAmount()))
+                .map(i -> new ReturnAppService.Item(i.barcode(), i.skuId(), i.qty(), i.refundAmount()))
                 .toList();
         String no = returnAppService.create(new ReturnAppService.Cmd(request.saleOrderNo(),
                 request.warehouseId(), request.returnType(), request.restock(), request.reason(), items));
@@ -61,7 +61,7 @@ public class AuxOrderController {
     @RequirePermission(Permission.TRANSFER_WRITE)
     public Result<Map<String, String>> createTransfer(@Valid @RequestBody TransferRequest request) {
         List<TransferAppService.Item> items = request.items().stream()
-                .map(i -> new TransferAppService.Item(i.barcode(), i.qty()))
+                .map(i -> new TransferAppService.Item(i.barcode(), i.skuId(), i.qty()))
                 .toList();
         String no = transferAppService.create(new TransferAppService.Cmd(
                 request.fromWarehouseId(), request.toWarehouseId(), request.remark(), items));
@@ -79,13 +79,13 @@ public class AuxOrderController {
                                 boolean restock, String reason, @Valid List<ReturnItem> items) {
     }
 
-    public record ReturnItem(@NotBlank String barcode, @Min(1) int qty, @NotNull BigDecimal refundAmount) {
+    public record ReturnItem(String barcode, Long skuId, @Min(1) int qty, @NotNull BigDecimal refundAmount) {
     }
 
     public record TransferRequest(@NotNull Long fromWarehouseId, @NotNull Long toWarehouseId,
                                   String remark, @Valid List<TransferItem> items) {
     }
 
-    public record TransferItem(@NotBlank String barcode, @Min(1) int qty) {
+    public record TransferItem(String barcode, Long skuId, @Min(1) int qty) {
     }
 }

@@ -38,6 +38,14 @@ public class StocktakeController {
         this.lossAppService = lossAppService;
     }
 
+    @Operation(summary = "盘点任务列表")
+    @GetMapping("/stocktakes")
+    public Result<List<StocktakeTask>> list(@RequestParam(required = false) Long warehouseId,
+                                            @RequestParam(defaultValue = "1") int page,
+                                            @RequestParam(defaultValue = "20") int size) {
+        return Result.ok(stocktakeAppService.list(warehouseId, page, size));
+    }
+
     @Operation(summary = "创建盘点任务（自动快照账面数量）")
     @PostMapping("/stocktakes")
     @RequirePermission(Permission.STOCKTAKE_WRITE)
@@ -50,7 +58,7 @@ public class StocktakeController {
     @RequirePermission(Permission.STOCKTAKE_WRITE)
     public Result<StocktakeAppService.ScanResult> scan(@PathVariable String taskNo,
                                                        @Valid @RequestBody ScanRequest request) {
-        return Result.ok(stocktakeAppService.scan(taskNo, request.barcode(), request.qty()));
+        return Result.ok(stocktakeAppService.scan(taskNo, request.barcode(), request.skuId(), request.qty()));
     }
 
     @Operation(summary = "完成盘点（按差异调账并写流水）")
@@ -76,8 +84,8 @@ public class StocktakeController {
     @PostMapping("/loss-cases")
     @RequirePermission(Permission.STOCK_WRITE)
     public Result<Map<String, String>> openLoss(@Valid @RequestBody LossRequest request) {
-        String caseNo = lossAppService.open(request.barcode(), request.warehouseId(), request.qty(),
-                request.reason());
+        String caseNo = lossAppService.open(request.barcode(), request.skuId(), request.warehouseId(),
+                request.qty(), request.reason());
         return Result.ok(Map.of("caseNo", caseNo));
     }
 
@@ -101,10 +109,10 @@ public class StocktakeController {
     public record CreateStocktakeRequest(@NotNull Long warehouseId) {
     }
 
-    public record ScanRequest(@NotBlank String barcode, @Min(1) int qty) {
+    public record ScanRequest(String barcode, Long skuId, @Min(1) int qty) {
     }
 
-    public record LossRequest(@NotBlank String barcode, @NotNull Long warehouseId, @Min(1) int qty,
+    public record LossRequest(String barcode, Long skuId, @NotNull Long warehouseId, @Min(1) int qty,
                               String reason) {
     }
 }

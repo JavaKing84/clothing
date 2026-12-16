@@ -38,6 +38,40 @@ public class SupportRepositoryImpl extends JdbcSupport implements SupportReposit
         return findUser("u.id = ?", id);
     }
 
+    @Override
+    public Optional<UserAccount> findUserByOpenid(String openid) {
+        return findUser("u.wx_openid = ?", openid);
+    }
+
+    @Override
+    public void bindOpenid(long userId, String openid) {
+        update("UPDATE sys_user SET wx_openid = NULL WHERE wx_openid = ? AND id <> ?", openid, userId);
+        update("UPDATE sys_user SET wx_openid = ? WHERE id = ?", openid, userId);
+    }
+
+    @Override
+    public void unbindOpenid(long userId) {
+        update("UPDATE sys_user SET wx_openid = NULL WHERE id = ?", userId);
+    }
+
+    @Override
+    public long insertUser(long shopId, String phone, String passwordHash, String nickname, String role) {
+        return insert("INSERT INTO sys_user (phone, password, nickname, role, shop_id) VALUES (?, ?, ?, ?, ?)",
+                phone, passwordHash, nickname, role, shopId);
+    }
+
+    @Override
+    public int updateUserStatus(long shopId, long userId, int status) {
+        return update("UPDATE sys_user SET status = ? WHERE id = ? AND shop_id = ? AND del_flag = 0",
+                status, userId, shopId);
+    }
+
+    @Override
+    public int updateUserPassword(long shopId, long userId, String passwordHash) {
+        return update("UPDATE sys_user SET password = ? WHERE id = ? AND shop_id = ? AND del_flag = 0",
+                passwordHash, userId, shopId);
+    }
+
     private Optional<UserAccount> findUser(String condition, Object value) {
         return queryOne("""
                         SELECT u.id, u.phone, u.password, u.nickname, u.role, u.shop_id, u.status,

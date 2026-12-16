@@ -16,6 +16,8 @@ public interface StocktakeRepository {
 
     Optional<StocktakeTask> findByNo(String taskNo, boolean withItems);
 
+    List<StocktakeTask> listTasks(Long warehouseId, int limit, int offset);
+
     /** 扫码：actual_qty + qty（同件扫两次算两件，这是盘点不是防重）。 */
     int scan(String taskNo, long skuId, int qty);
 

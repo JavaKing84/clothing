@@ -50,9 +50,23 @@ public class LossAppService {
 
     @Transactional
     public String open(String barcode, long warehouseId, int qty, String reason) {
+        return open(barcode, null, warehouseId, qty, reason);
+    }
+
+    @Transactional
+    public String open(String barcode, Long skuId, long warehouseId, int qty, String reason) {
         Operator op = operator();
-        SkuView sku = catalogRepository.findSkuByBarcode(barcode, true)
-                .orElseThrow(() -> BizException.of(ResultCode.BARCODE_UNKNOWN).with("barcode", barcode));
+        SkuView sku;
+        if (skuId != null) {
+            sku = catalogRepository.findSkuById(skuId, true)
+                    .orElseThrow(() -> BizException.of(ResultCode.SKU_NOT_FOUND));
+        } else if (barcode != null && !barcode.isBlank()) {
+            String code = barcode.strip();
+            sku = catalogRepository.findSkuByBarcode(code, true)
+                    .orElseThrow(() -> BizException.of(ResultCode.BARCODE_UNKNOWN).with("barcode", code));
+        } else {
+            throw BizException.of(ResultCode.PARAM_ERROR, "请扫码或选择一个商品规格");
+        }
         String caseNo = bizNoGenerator.lossNo();
         stocktakeRepository.insertLoss(caseNo, sku.id(), warehouseId, qty, reason, op.id(), op.nickname());
         return caseNo;

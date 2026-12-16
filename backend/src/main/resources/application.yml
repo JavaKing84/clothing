@@ -71,7 +71,7 @@ app:
   cors:
     allowed-origins: ${CORS_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080}
   ai-tryon:
-    # OpenAI 兼容图像端点；不配置则试衣接口报"未配置"，不会打外部服务
+    # OpenAI 兼容图像端点；未配置时若 demo-fallback=true 则走本地合成预览图卡
     base-url: ${AI_TRYON_BASE_URL:}
     api-key: ${AI_TRYON_API_KEY:}
     model: ${AI_TRYON_MODEL:gpt-image-1}
@@ -79,6 +79,11 @@ app:
     timeout-ms: ${AI_TRYON_TIMEOUT_MS:120000}
     max-image-bytes: ${AI_TRYON_MAX_IMAGE_BYTES:6291456}
     daily-quota: ${AI_TRYON_DAILY_QUOTA:20}
+    demo-fallback: ${AI_TRYON_DEMO_FALLBACK:true}
+  wechat:
+    app-id: ${WX_APP_ID:}
+    app-secret: ${WX_APP_SECRET:}
+    api-base: ${WX_API_BASE:https://api.weixin.qq.com}
 
 springdoc:
   api-docs:

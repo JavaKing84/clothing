@@ -27,9 +27,11 @@ public class RabbitConfig {
     public static final String EXCHANGE = "yilian.stock.java";
     public static final String QUEUE_REPORT = "q.report.sales";
     public static final String QUEUE_NOTIFY = "q.notify.stock";
+    public static final String QUEUE_TRYON = "q.tryon.generate";
     public static final String RK_SALE_PAID = "sale.paid";
     public static final String RK_STOCK_CHANGED = "stock.changed";
     public static final String RK_STOCK_NEGATIVE = "stock.negative";
+    public static final String RK_TRYON_CREATE = "tryon.create";
 
     @Bean
     public TopicExchange stockExchange() {
@@ -58,6 +60,19 @@ public class RabbitConfig {
     @Bean
     public Binding notifyBinding() {
         return BindingBuilder.bind(notifyQueue()).to(stockExchange()).with("stock.*");
+    }
+
+    @Bean
+    public Queue tryonQueue() {
+        return QueueBuilder.durable(QUEUE_TRYON)
+                .deadLetterExchange(EXCHANGE)
+                .deadLetterRoutingKey("dead.tryon")
+                .build();
+    }
+
+    @Bean
+    public Binding tryonBinding() {
+        return BindingBuilder.bind(tryonQueue()).to(stockExchange()).with("tryon.*");
     }
 
     @Bean

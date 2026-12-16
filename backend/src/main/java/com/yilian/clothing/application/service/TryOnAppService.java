@@ -8,25 +8,31 @@ import com.yilian.clothing.domain.model.Spu;
 import com.yilian.clothing.domain.model.TryOnTask;
 import com.yilian.clothing.domain.model.TryOnTaskBrief;
 import com.yilian.clothing.domain.repository.CatalogRepository;
+import com.yilian.clothing.domain.repository.SupportRepository;
 import com.yilian.clothing.domain.repository.TryOnRepository;
 import com.yilian.clothing.infrastructure.ai.AiImageClient;
 import com.yilian.clothing.infrastructure.ai.AiTryOnProperties;
+import com.yilian.clothing.infrastructure.mq.RabbitConfig;
+import com.yilian.clothing.infrastructure.security.AuthContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Optional;
 
 /**
- * AI 试衣应用服务。
+ * AI 试衣应用服务（RabbitMQ 异步队列版）。
  *
- * <p>流程：校验输入 → 落库 QUEUED → 调图像模型 → SUCCEEDED/FAILED。
- * 同步生成（一次 HTTP 请求内完成）：门店场景一次试衣 10~60 秒，
- * 前端转圈等待即可，不值得为它引一套异步任务框架。</p>
+ * <p>流程：校验输入与额度 → 落库 QUEUED + 写入事务发件箱 {@code msg_outbox} →
+ * {@code OutboxDispatcher} 投递到 RabbitMQ {@code q.tryon.generate} →
+ * {@code TryOnWorkerListener} 并发消费生成效果图 → 前端轮询任务状态。</p>
  *
- * <p>额度：每人每日成功生成上限由 app.ai-tryon.daily-quota 控制，
- * 只数 SUCCEEDED——失败的尝试不扣额度，但全部留痕。</p>
+ * <p>同时支持直接选店内款（自动读取 {@code cat_spu.cover_image}）以及未配置外部 Key 时
+ * 的本地搭配图卡演示模式（{@code mode=DEMO}）。</p>
  */
 @Service
 public class TryOnAppService {
@@ -41,37 +47,43 @@ public class TryOnAppService {
 
     private final TryOnRepository tryOnRepository;
     private final CatalogRepository catalogRepository;
+    private final SupportRepository supportRepository;
     private final AiImageClient aiImageClient;
     private final AiTryOnProperties props;
     private final BizNoGenerator bizNoGenerator;
 
     public TryOnAppService(TryOnRepository tryOnRepository, CatalogRepository catalogRepository,
-                           AiImageClient aiImageClient, AiTryOnProperties props, BizNoGenerator bizNoGenerator) {
+                           SupportRepository supportRepository, AiImageClient aiImageClient,
+                           AiTryOnProperties props, BizNoGenerator bizNoGenerator) {
         this.tryOnRepository = tryOnRepository;
         this.catalogRepository = catalogRepository;
+        this.supportRepository = supportRepository;
         this.aiImageClient = aiImageClient;
         this.props = props;
         this.bizNoGenerator = bizNoGenerator;
     }
 
-    public record CreateCmd(String spuNo, String garmentImage, String modelImage, String prompt) {
+    public record CreateCmd(String spuNo, String garmentImage, String modelImage,
+                            String modelSource, String prompt, Boolean saveCover) {
     }
 
     public record TryOnView(long id, String taskNo, String status, String resultImage,
                             String errorMsg, String provider, Long elapsedMs) {
     }
 
+    @Transactional
     public TryOnView create(Operator operator, CreateCmd cmd) {
-        if (!props.configured()) {
-            throw BizException.of(ResultCode.SYSTEM_ERROR, "AI 试衣未配置：请在 .env 填写 AI_TRYON_BASE_URL 与 AI_TRYON_API_KEY");
+        String mode = props.mode();
+        if ("DISABLED".equals(mode)) {
+            throw BizException.of(ResultCode.SYSTEM_ERROR,
+                    "AI 试衣未配置：请在 .env 填写 AI_TRYON_BASE_URL 与 AI_TRYON_API_KEY（或开启 AI_TRYON_DEMO_FALLBACK=true）");
         }
-        String garment = validateImage(cmd.garmentImage(), "服装图");
         String model = validateImage(cmd.modelImage(), "模特图");
 
-        // 店内款：校验货号存在并冗余货号/品名，方便列表页直接认款
         Long spuId = null;
         String spuNo = null;
         String spuName = null;
+        String garmentRaw = cmd.garmentImage();
         if (cmd.spuNo() != null && !cmd.spuNo().isBlank()) {
             spuNo = cmd.spuNo().strip();
             Optional<Spu> spu = catalogRepository.findSpuByNo(spuNo, false);
@@ -80,6 +92,17 @@ public class TryOnAppService {
             }
             spuId = spu.get().id();
             spuName = spu.get().spuName();
+            if (garmentRaw == null || garmentRaw.isBlank()) {
+                garmentRaw = catalogRepository.findSpuCoverImage(spuId).orElse("");
+                if (garmentRaw.isBlank()) {
+                    throw BizException.of(ResultCode.PARAM_ERROR,
+                            "该款暂未设置实拍主图，请先上传服装图（可勾选保存为款式主图）");
+                }
+            }
+        }
+        String garment = validateImage(garmentRaw, "服装图");
+        if (spuId != null && Boolean.TRUE.equals(cmd.saveCover())) {
+            catalogRepository.updateSpuCoverImage(spuId, garment);
         }
 
         long used = tryOnRepository.countTodaySucceededByOperator(operator.id());
@@ -88,32 +111,66 @@ public class TryOnAppService {
                     "今日试衣额度已用完（" + props.dailyQuota() + " 次/天），明天再来");
         }
 
+        String taskNo = bizNoGenerator.tryOnNo();
+        String modelSource = "BUILTIN".equalsIgnoreCase(cmd.modelSource()) ? "BUILTIN" : "UPLOAD";
         long taskId = tryOnRepository.insert(new TryOnTask(
-                0, bizNoGenerator.tryOnNo(), operator.shopId(), operator.id(), operator.nickname(),
+                0, taskNo, operator.shopId(), operator.id(), operator.nickname(),
                 spuId, spuNo, spuName,
-                spuNo == null ? "UPLOAD" : "CATALOG", "UPLOAD",
+                spuNo == null ? "UPLOAD" : "CATALOG", modelSource,
                 garment, model,
                 cmd.prompt() == null || cmd.prompt().isBlank() ? null : cmd.prompt().strip(),
                 TryOnTask.QUEUED, null, null, null, null, null, null));
 
-        tryOnRepository.markRunning(taskId);
+        supportRepository.appendOutbox(
+                taskNo,
+                "TRYON_CREATE",
+                RabbitConfig.EXCHANGE,
+                RabbitConfig.RK_TRYON_CREATE,
+                "{\"taskId\":" + taskId + ",\"taskNo\":\"" + taskNo + "\"}");
+
+        log.info("试衣任务已入队 taskId={} taskNo={} mode={} operator={}", taskId, taskNo, mode, operator.id());
+        return new TryOnView(taskId, taskNo, TryOnTask.QUEUED, null, null, mode, null);
+    }
+
+    /**
+     * 消费者处理试衣任务：先原子抢占 QUEUED → RUNNING，再执行真实模型或本地演示合成。
+     */
+    public void processTask(long taskId) {
+        if (!tryOnRepository.claimQueued(taskId)) {
+            log.debug("试衣任务已被其他消费者处理或不在 QUEUED 状态 taskId={}", taskId);
+            return;
+        }
+        Optional<TryOnTask> opt = tryOnRepository.findById(taskId);
+        if (opt.isEmpty()) {
+            return;
+        }
+        TryOnTask task = opt.get();
         long start = System.currentTimeMillis();
         try {
-            String prompt = cmd.prompt() == null || cmd.prompt().isBlank()
-                    ? PROMPT_TEMPLATE : cmd.prompt().strip() + "\n" + PROMPT_TEMPLATE;
-            AiImageClient.GenerateResult result = aiImageClient.generate(garment, model, prompt);
+            AiImageClient.GenerateResult result;
+            if (props.configured()) {
+                String fullPrompt = (task.prompt() == null || task.prompt().isBlank())
+                        ? PROMPT_TEMPLATE : task.prompt().strip() + "\n" + PROMPT_TEMPLATE;
+                result = aiImageClient.generate(task.garmentImage(), task.modelImage(), fullPrompt);
+            } else if (props.demoFallback()) {
+                String spuLabel = task.spuNo() != null
+                        ? task.spuNo() + (task.spuName() != null ? " " + task.spuName() : "")
+                        : "Boutique Upload";
+                result = aiImageClient.generateDemoPreview(task.garmentImage(), task.modelImage(), spuLabel, task.prompt());
+            } else {
+                throw new IllegalStateException("AI 试衣服务未配置");
+            }
             long elapsed = System.currentTimeMillis() - start;
             tryOnRepository.markSucceeded(taskId, result.dataUrl(), result.provider(), elapsed);
-            log.info("试衣成功 task={} operator={} elapsed={}ms", taskId, operator.id(), elapsed);
-            return new TryOnView(taskId, "", TryOnTask.SUCCEEDED, result.dataUrl(), null, result.provider(), elapsed);
+            log.info("试衣任务完成 taskId={} taskNo={} provider={} elapsed={}ms",
+                    taskId, task.taskNo(), result.provider(), elapsed);
         } catch (RuntimeException e) {
             String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             if (msg.length() > 250) {
                 msg = msg.substring(0, 250);
             }
             tryOnRepository.markFailed(taskId, msg);
-            log.warn("试衣失败 task={} operator={} err={}", taskId, operator.id(), msg);
-            throw BizException.of(ResultCode.SYSTEM_ERROR, "试衣生成失败：" + msg);
+            log.warn("试衣任务失败 taskId={} taskNo={} err={}", taskId, task.taskNo(), msg);
         }
     }
 
@@ -130,12 +187,18 @@ public class TryOnAppService {
         return tryOnRepository.pageBrief(operator.shopId(), Math.max(page, 1), Math.min(Math.max(size, 1), 50));
     }
 
-    /** 配置状态：前端据此决定按钮是否可用、提示文案。不泄漏 key 本身。 */
-    public java.util.Map<String, Object> status() {
-        return java.util.Map.of(
-                "configured", props.configured(),
-                "model", props.model(),
-                "dailyQuota", props.dailyQuota());
+    /** 配置状态：前端据此决定按钮是否可用、提示文案及今日已用额度。 */
+    public Map<String, Object> status() {
+        Operator op = AuthContext.current();
+        long usedToday = op == null ? 0L : tryOnRepository.countTodaySucceededByOperator(op.id());
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("configured", !"DISABLED".equals(props.mode()));
+        map.put("realAiConfigured", props.configured());
+        map.put("mode", props.mode());
+        map.put("model", props.configured() ? props.model() : "demo-composite");
+        map.put("dailyQuota", props.dailyQuota());
+        map.put("usedToday", usedToday);
+        return map;
     }
 
     private String validateImage(String dataUrl, String label) {

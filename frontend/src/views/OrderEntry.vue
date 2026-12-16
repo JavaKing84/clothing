@@ -1,11 +1,13 @@
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { api, OfflineError, session } from '../api'
 import { enqueue, flush } from '../order-queue'
 import { scanner } from '../scanner'
 import { toast } from '../toast'
 
 const props = defineProps({ warehouseId: { type: Number, required: true }, kind: { type: String, required: true } })
+const router = useRouter()
 const inbound = computed(() => props.kind === 'inbound')
 const canSeeCost = computed(() => session.can('stock:cost:read'))
 const barcode = ref('')
@@ -27,12 +29,28 @@ const remark = ref('')
 const invoice = ref('')
 const customerName = ref('')
 const customerPhone = ref('')
+const recentOrders = ref([])
+
 const qty = computed(() => lines.value.reduce((sum, line) => sum + line.qty, 0))
 const money = computed(() => lines.value.some((line) => line.amount == null) ? null :
   (lines.value.reduce((sum, line) => sum + Math.round(Number(line.amount) * 100) * line.qty, 0) / 100).toFixed(2))
 
+const candidateShort = computed(() => {
+  if (inbound.value || !candidate.value || candidate.value.stockQty == null) return false
+  const already = lines.value.filter((l) => l.skuId && l.skuId === candidate.value.skuId)
+    .reduce((sum, l) => sum + l.qty, 0)
+  return candidate.value.stockQty - already < 1
+})
+
+async function loadRecent() {
+  try {
+    recentOrders.value = inbound.value ? await api.inboundOrders(1, 8) : await api.saleOrders()
+  } catch { /* 离线时不强求 */ }
+}
+
 onMounted(async () => {
   barcodeEl.value?.focus()
+  loadRecent()
   if (!inbound.value) return
   const key = `yl.supplier-options.${session.user?.shopId}.${session.user?.id}`
   try {
@@ -85,7 +103,7 @@ async function camera() {
   try {
     code = await scanner.scan()
   } catch (e) {
-    toast.err('相机扫描未完成，可检查权限后重试，或改用条码输入')
+    toast.err(e?.message || '相机扫描未完成，可检查权限后重试，或改用条码输入')
   } finally {
     busy.value = false
   }
@@ -119,7 +137,6 @@ async function add() {
 function beginSubmit() {
   if (inbound.value) { submit(); return }
   if (!lines.value.length || saving.value) return
-  // 实收要求人工确认，未知价格也不会默认为 0。
   receivedAmount.value = ''
   showPay.value = true
 }
@@ -150,11 +167,32 @@ async function submit() {
     customerName.value = ''
     customerPhone.value = ''
     toast.info('已在本机保存，到账结果请看「单据同步」')
-    flush().catch(() => toast.err('暂未同步，单据仍保存在本机'))
+    await flush().catch(() => toast.err('暂未同步，单据仍保存在本机'))
+    loadRecent()
   } catch (e) {
     toast.err('本机未保存，请保留当前页面并重试：' + e.message)
   } finally {
     saving.value = false
+  }
+}
+
+async function reportLossFromCandidate() {
+  if (!candidate.value) return
+  const reason = window.prompt('实物找不到挂账原因（账面库存不动，留待店主核查）：', '货架未找到实物')
+  if (reason === null) return
+  try {
+    const res = await api.openLoss({
+      barcode: candidate.value.barcode,
+      skuId: candidate.value.skuId,
+      warehouseId: props.warehouseId,
+      qty: 1,
+      reason: reason.trim() || '实物未找到',
+    })
+    toast.ok(`已挂账 ${res.caseNo}，可到「盘点挂账」核销`)
+    candidate.value = null
+    barcode.value = ''
+  } catch (e) {
+    toast.err(e.message)
   }
 }
 </script>
@@ -180,43 +218,68 @@ async function submit() {
       <div v-if="candidate" class="choice">
         <strong>{{ candidate.label }}</strong>
         <p v-if="candidate.stockQty != null">账面剩余：{{ candidate.stockQty }} 件</p>
+        <p v-if="candidateShort" role="alert" class="warn-box">
+          账面仅剩 {{ candidate.stockQty }} 件，不足本次出库！请核对实物，或将差异挂账。
+        </p>
         <p v-if="!candidate.skuId">当前无法联网校验条码，正式库存以补传结果为准。</p>
         <label v-if="inbound">数量（整箱填箱内件数）<input v-model.number="quantity" type="number" min="1" max="2000" /></label>
         <label v-if="inbound && canSeeCost">本批单件进价（留空使用商品进价）
           <input v-model="price" inputmode="decimal" />
         </label>
-        <div class="row">
+        <div class="row" style="flex-wrap: wrap">
           <button class="btn" @click="candidate = null">取消</button>
-          <button class="btn btn-primary" @click="add">{{ inbound ? '确认加入入库单' : '确认这件商品' }}</button>
+          <button v-if="!inbound && candidateShort" type="button" class="btn" @click="reportLossFromCandidate">实物找不到去挂账</button>
+          <button class="btn btn-primary" @click="add">{{ inbound ? '确认加入入库单' : (candidateShort ? '仍要加入出库' : '确认这件商品') }}</button>
         </div>
       </div>
     </section>
-    <section class="card pad">
-      <div class="spread">
-        <h3>本单 {{ qty }} 件</h3>
-        <button class="btn" :disabled="!qty || saving || showPay" @click="lines.pop()">撤销上一扫</button>
-      </div>
-      <ul class="lines">
-        <li v-for="(line, index) in lines" :key="index" class="spread">
-          <span>{{ line.label }} × {{ line.qty }}</span>
-          <button class="btn-ghost" :disabled="saving || showPay" @click="lines.splice(index, 1)">移除</button>
-        </li>
-      </ul>
-      <p v-if="!qty" class="muted">还没有明细</p>
-      <template v-if="inbound">
-        <label>供货商
-          <select v-model="supplierId"><option :value="null" disabled>请选择</option>
-            <option v-for="supplier in suppliers" :key="supplier.id" :value="supplier.id">{{ supplier.supplierName }}</option>
-          </select>
-        </label>
-        <label>供货单号（选填）<input v-model.trim="invoice" maxlength="80" /></label>
-        <label>备注<input v-model.trim="remark" maxlength="160" /></label>
-      </template>
-      <span v-else-if="money != null">吊牌合计 ¥{{ money }}</span>
-      <button class="btn btn-accent submit" :disabled="!qty || saving || !!candidate || showPay"
-              @click="beginSubmit">{{ inbound ? '确认提交入库' : '填写实收并出库' }}</button>
-      <p class="muted">确认整单后才过账，库存以服务器回执为准。</p>
-    </section>
+
+    <div class="right-col">
+      <section class="card pad">
+        <div class="spread">
+          <h3>本单 {{ qty }} 件</h3>
+          <button class="btn" :disabled="!qty || saving || showPay" @click="lines.pop()">撤销上一扫</button>
+        </div>
+        <ul class="lines">
+          <li v-for="(line, index) in lines" :key="index" class="spread">
+            <span>{{ line.label }} × {{ line.qty }}</span>
+            <button class="btn-ghost" :disabled="saving || showPay" @click="lines.splice(index, 1)">移除</button>
+          </li>
+        </ul>
+        <p v-if="!qty" class="muted">还没有明细</p>
+        <template v-if="inbound">
+          <label>供货商
+            <select v-model="supplierId"><option :value="null" disabled>请选择</option>
+              <option v-for="supplier in suppliers" :key="supplier.id" :value="supplier.id">{{ supplier.supplierName }}</option>
+            </select>
+          </label>
+          <label>供货单号（选填）<input v-model.trim="invoice" maxlength="80" /></label>
+          <label>备注<input v-model.trim="remark" maxlength="160" /></label>
+        </template>
+        <span v-else-if="money != null">吊牌合计 ¥{{ money }}</span>
+        <button class="btn btn-accent submit" :disabled="!qty || saving || !!candidate || showPay"
+                @click="beginSubmit">{{ inbound ? '确认提交入库' : '填写实收并出库' }}</button>
+        <p class="muted">确认整单后才过账，库存以服务器回执为准。</p>
+      </section>
+
+      <section v-if="recentOrders.length" class="card pad">
+        <div class="spread" style="margin-bottom: 8px">
+          <h3>{{ inbound ? '最近入库单' : '今日销售单' }}</h3>
+          <button class="btn-ghost" @click="loadRecent">刷新</button>
+        </div>
+        <div class="recent">
+          <div v-for="o in recentOrders.slice(0, 6)" :key="o.orderNo" class="spread recent-row">
+            <div>
+              <span class="mono">{{ o.orderNo }}</span>
+              <span class="muted"> · {{ o.totalQty }} 件</span>
+              <span v-if="!inbound && o.receivedAmount != null"> · ¥{{ Number(o.receivedAmount).toFixed(2) }}</span>
+            </div>
+            <button class="btn-ghost" @click="router.push(`/print/${inbound ? 'inbound' : 'sale'}/${o.orderNo}`)">打印</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
     <section v-if="showPay" class="mask">
       <form class="card pad pay" @submit.prevent="submit">
         <h3>确认出库</h3>
@@ -238,12 +301,14 @@ async function submit() {
 
 <style scoped>
 .entry { display:grid;grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);gap:16px;align-items:start }
+.right-col { display:grid;gap:14px }
 .pad { padding:16px }
 .scan { flex-wrap:wrap }
 .scan input { flex:1;min-width:130px }
 .choice { border:1px solid var(--line);padding:12px;margin-top:12px;border-radius:8px }
+.warn-box { padding:8px 10px;border-radius:6px;background:#fff7ed;border:1px solid #d97706;color:#9a3412 }
 .choices,.lines { display:grid;gap:8px;padding:0 }
-.lines li { border-top:1px solid var(--line);padding:6px 0 }
+.lines li,.recent-row { border-top:1px solid var(--line);padding:6px 0 }
 label { display:grid;gap:4px;margin:10px 0 }
 .submit { margin:12px 0 0;display:block }
 .mask { position:fixed;inset:0;z-index:40;background:#0007;display:grid;place-items:center;padding:12px;overflow:auto }

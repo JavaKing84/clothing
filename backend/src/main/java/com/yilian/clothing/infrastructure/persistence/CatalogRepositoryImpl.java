@@ -251,6 +251,18 @@ public class CatalogRepositoryImpl extends JdbcSupport implements CatalogReposit
                 (rs, i) -> rs.getString(1));
     }
 
+    @Override
+    public Optional<String> findSpuCoverImage(long spuId) {
+        return queryOne("SELECT cover_image FROM cat_spu WHERE id = ? AND del_flag = 0",
+                (rs, i) -> rs.getString(1), spuId)
+                .filter(img -> img != null && !img.isBlank());
+    }
+
+    @Override
+    public void updateSpuCoverImage(long spuId, String coverImage) {
+        update("UPDATE cat_spu SET cover_image = ? WHERE id = ? AND del_flag = 0", coverImage, spuId);
+    }
+
     /** 未使用但保留：某些测试需要直接读 ResultSet */
     private static java.time.LocalDate toDate(ResultSet rs, String col) throws SQLException {
         java.sql.Date d = rs.getDate(col);

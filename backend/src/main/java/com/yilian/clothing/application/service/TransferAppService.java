@@ -58,11 +58,11 @@ public class TransferAppService {
         if (cmd.items() == null || cmd.items().isEmpty()) {
             throw BizException.of(ResultCode.PARAM_ERROR, "调拨明细不能为空");
         }
-        Set<Long> skuIds = cmd.items().stream()
-                .map(i -> catalogRepository.findSkuByBarcode(i.barcode(), true)
-                        .orElseThrow(() -> BizException.of(ResultCode.BARCODE_UNKNOWN)
-                                .with("barcode", i.barcode())).id())
-                .collect(Collectors.toSet());
+        List<SkuView> skus = new java.util.ArrayList<>(cmd.items().size());
+        for (Item item : cmd.items()) {
+            skus.add(resolveSku(item.barcode(), item.skuId()));
+        }
+        Set<Long> skuIds = skus.stream().map(SkuView::id).collect(Collectors.toSet());
 
         // 全序加锁：仓库升序 + SKU 升序，消灭 A→B / B→A 的对锁
         long first = Math.min(cmd.fromWarehouseId(), cmd.toWarehouseId());
@@ -75,8 +75,9 @@ public class TransferAppService {
         long transferId = orderAuxRepository.insertTransfer(orderNo, cmd.fromWarehouseId(),
                 cmd.toWarehouseId(), totalQty, op.id(), op.nickname(), cmd.remark());
 
-        for (Item item : cmd.items()) {
-            SkuView sku = catalogRepository.findSkuByBarcode(item.barcode(), true).orElseThrow();
+        for (int idx = 0; idx < cmd.items().size(); idx++) {
+            Item item = cmd.items().get(idx);
+            SkuView sku = skus.get(idx);
             var out = stockDomainService.move(StockDomainService.MoveCmd
                     .out(sku, cmd.fromWarehouseId(), item.qty(), op, bizNoGenerator.flowNo())
                     .withType(FlowType.TRANSFER_OUT, -1)
@@ -108,9 +109,25 @@ public class TransferAppService {
         return op;
     }
 
+    private SkuView resolveSku(String barcode, Long skuId) {
+        if (skuId != null) {
+            return catalogRepository.findSkuById(skuId, true)
+                    .orElseThrow(() -> BizException.of(ResultCode.SKU_NOT_FOUND));
+        }
+        if (barcode == null || barcode.isBlank()) {
+            throw BizException.of(ResultCode.PARAM_ERROR, "请扫码或选择一个商品规格");
+        }
+        String code = barcode.strip();
+        return catalogRepository.findSkuByBarcode(code, true)
+                .orElseThrow(() -> BizException.of(ResultCode.BARCODE_UNKNOWN).with("barcode", code));
+    }
+
     public record Cmd(long fromWarehouseId, long toWarehouseId, String remark, List<Item> items) {
     }
 
-    public record Item(String barcode, int qty) {
+    public record Item(String barcode, Long skuId, int qty) {
+        public Item(String barcode, int qty) {
+            this(barcode, null, qty);
+        }
     }
 }

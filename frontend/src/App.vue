@@ -7,7 +7,7 @@ import { toast, toasts } from './toast'
 
 const route = useRoute()
 const router = useRouter()
-const isLogin = computed(() => route.path === '/login')
+const isBare = computed(() => route.path === '/login' || route.meta.bare)
 const user = computed(() => session.user)
 const warehouseId = ref(null)
 const warehouses = ref([])
@@ -15,12 +15,22 @@ const warehouseError = ref('')
 const queue = ref([])
 const showQueue = ref(false)
 const legacy = ref(false)
+const alertCount = ref(0)
 const pending = computed(() => queue.value.filter((r) => r.state !== 'done').length)
+
 const list = [
-  { path: '/sale', title: '扫码开单' }, { path: '/stock', title: '库存矩阵' },
-  { path: '/inbound', title: '扫码入库' }, { path: '/catalog', title: '商品建档', perm: 'catalog:write' },
+  { path: '/home', title: '首页', badge: true },
+  { path: '/sale', title: '扫码开单' },
+  { path: '/inbound', title: '扫码入库' },
+  { path: '/stock', title: '库存矩阵', badge: true },
   { path: '/tryon', title: 'AI 试衣', perm: 'tryon:use' },
-  { path: '/report', title: '经营报表', perm: 'report:read' }, { path: '/ledger', title: '出入库流水' },
+  { path: '/stocktake', title: '盘点挂账' },
+  { path: '/returns', title: '退换货' },
+  { path: '/transfer', title: '门店调拨' },
+  { path: '/report', title: '经营报表', perm: 'report:read' },
+  { path: '/ledger', title: '出入库流水' },
+  { path: '/catalog', title: '商品建档', perm: 'catalog:write' },
+  { path: '/users', title: '员工管理', perm: 'user:manage' },
 ]
 const navs = computed(() => list.filter((n) => !n.perm || session.can(n.perm)))
 
@@ -32,6 +42,14 @@ async function refreshQueue() {
   } catch (e) {
     toast.err('读取本地单据失败：' + e.message)
   }
+}
+
+async function refreshAlertCount() {
+  if (!warehouseId.value || !session.token) { alertCount.value = 0; return }
+  try {
+    const list = await api.alerts(warehouseId.value)
+    alertCount.value = Array.isArray(list) ? list.length : 0
+  } catch { /* 断网时不报错 */ }
 }
 
 async function loadWarehouses() {
@@ -50,16 +68,17 @@ async function loadWarehouses() {
     if (scope !== orderScope()) return
     install(result)
     localStorage.setItem(key, JSON.stringify(result))
+    refreshAlertCount()
   } catch (e) {
     if (scope === orderScope() && !warehouseId.value) warehouseError.value = '请联网加载仓库：' + e.message
   }
 }
 
 function syncNow() {
-  flush().catch((e) => toast.err('本机单据同步异常：' + e.message))
+  flush().then(() => refreshAlertCount()).catch((e) => toast.err('本机单据同步异常：' + e.message))
 }
 
-watch([isLogin, user], () => {
+watch([isBare, user], () => {
   showQueue.value = false
   queue.value = []
   refreshQueue()
@@ -67,6 +86,7 @@ watch([isLogin, user], () => {
   syncNow()
 }, { immediate: true })
 watch(queueVersion, refreshQueue)
+watch(warehouseId, refreshAlertCount)
 
 let timer
 onMounted(() => {
@@ -105,15 +125,24 @@ async function discardRow(id) {
   if (!window.confirm('此单未入账。确定删除本机记录吗？')) return
   try { await removeConflict(id) } catch (e) { toast.err(e.message) }
 }
+
+function printOrder(r) {
+  router.push(`/print/${r.kind === 'inbound' ? 'inbound' : 'sale'}/${r.orderNo}`)
+}
 </script>
 
 <template>
-  <div v-if="isLogin" class="login-wrap"><router-view /></div>
+  <div v-if="isBare" class="bare-wrap">
+    <router-view :warehouse-id="warehouseId || 1" />
+  </div>
   <div v-else class="shell">
     <aside class="side">
-      <strong>{{ user?.shopName || '服装店' }} · 扫码出入库</strong>
+      <strong>{{ user?.shopName || '衣恋时尚女装' }} · 扫码出入库</strong>
       <nav>
-        <router-link v-for="n in navs" :key="n.path" :to="n.path" class="nav" active-class="nav-on">{{ n.title }}</router-link>
+        <router-link v-for="n in navs" :key="n.path" :to="n.path" class="nav" active-class="nav-on">
+          <span>{{ n.title }}</span>
+          <span v-if="n.badge && alertCount > 0" class="dot" :title="`待补货 ${alertCount} 款`">{{ alertCount }}</span>
+        </router-link>
       </nav>
       <div class="side-foot">
         <span>{{ user?.nickname }} · {{ user?.roleLabel }}</span>
@@ -139,7 +168,10 @@ async function discardRow(id) {
         <p v-if="!queue.length" class="muted">没有本机单据。</p>
         <div v-for="r in [...queue].reverse()" :key="r.id" class="queue-row">
           <span>{{ r.kind === 'inbound' ? '入库' : '销售' }} · {{ warehouses.find(w => w.id === r.body.warehouseId)?.warehouseName || r.body.warehouseId }} · {{ new Date(r.at).toLocaleString() }}</span>
-          <strong v-if="r.state === 'done'">已入账 {{ r.orderNo }}</strong>
+          <div v-if="r.state === 'done'" class="row">
+            <strong>已入账 {{ r.orderNo }}</strong>
+            <button class="btn-ghost" @click="printOrder(r)">打印单据</button>
+          </div>
           <template v-else-if="r.state === 'conflict'">
             <span role="alert">{{ r.reason }}</span>
             <small>条目：{{ r.body.lines.map(l => (l.barcode || ('SKU ' + l.skuId)) + ' × ' + l.qty).join('、') }}</small>
@@ -150,7 +182,7 @@ async function discardRow(id) {
         </div>
       </section>
       <p v-if="warehouseError" role="alert">{{ warehouseError }} <button class="btn" @click="loadWarehouses">重试</button></p>
-      <router-view v-if="warehouseId" :key="route.path + ':' + warehouseId" :warehouse-id="warehouseId" />
+      <router-view v-if="warehouseId" :key="route.path + ':' + warehouseId" :warehouse-id="warehouseId" :warehouses="warehouses" />
     </main>
   </div>
   <div class="toasts" aria-live="polite">
@@ -159,10 +191,13 @@ async function discardRow(id) {
 </template>
 
 <style scoped>
-.shell { display:grid;grid-template-columns:200px minmax(0,1fr);min-height:100dvh }
-.side { background:#fbf7ef;border-right:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:16px }
-.nav { display:block;padding:9px;border-radius:6px;color:inherit;text-decoration:none }
+.bare-wrap { min-height: 100dvh }
+.shell { display:grid;grid-template-columns:208px minmax(0,1fr);min-height:100dvh }
+.side { background:#fbf7ef;border-right:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:14px }
+.side nav { display:grid;gap:2px }
+.nav { display:flex;align-items:center;justify-content:space-between;padding:9px 10px;border-radius:6px;color:inherit;text-decoration:none;white-space:nowrap }
 .nav-on { background:var(--accent-soft);font-weight:700 }
+.dot { min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--accent);color:#fff;font-size:11px;display:inline-grid;place-items:center;font-weight:700 }
 .main { padding:16px;min-width:0 }
 .top { gap:10px;flex-wrap:wrap;margin-bottom:16px }
 .top-actions { flex-wrap:wrap }
@@ -171,9 +206,11 @@ async function discardRow(id) {
 .queue-row { display:grid;gap:4px;padding:8px 0;border-top:1px solid var(--line);overflow-wrap:anywhere }
 @media(max-width:720px) {
   .shell { grid-template-columns:minmax(0,1fr) }
-  .side { border-right:0;padding:10px;gap:8px }
-  .side nav { display:flex;flex-wrap:wrap;gap:3px }
-  .side-foot { display:flex;align-items:center;justify-content:space-between }
+  .side { border-right:0;border-bottom:1px solid var(--line);padding:10px;gap:8px;position:sticky;top:0;z-index:20 }
+  .side nav { display:flex;overflow-x:auto;gap:4px;padding-bottom:2px;-webkit-overflow-scrolling:touch }
+  .nav { padding:7px 10px;font-size:13px;gap:5px;flex:0 0 auto;border:1px solid var(--line);background:var(--card) }
+  .nav-on { border-color:var(--accent) }
+  .side-foot { display:flex;align-items:center;justify-content:space-between;font-size:12.5px }
   .main { padding:12px }
 }
 </style>

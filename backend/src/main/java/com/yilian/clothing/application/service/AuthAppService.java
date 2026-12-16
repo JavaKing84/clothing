@@ -75,7 +75,14 @@ public class AuthAppService {
             throw BizException.of(ResultCode.ACCOUNT_DISABLED);
         }
         redis.delete(failKey);
+        return issue(user);
+    }
 
+    /** 已完成身份校验（密码或微信 openid）后签发会话。停用账号一律拒绝。 */
+    public LoginResult issue(UserAccount user) {
+        if (!user.enabled()) {
+            throw BizException.of(ResultCode.ACCOUNT_DISABLED);
+        }
         Set<String> perms = supportRepository.findPermissions(user.role().name());
         String token = jwtService.issue(user.id(), user.phone(), user.nickname(), user.role(), user.shopId());
         return new LoginResult(token, jwtService.ttlSeconds(), toView(user, perms));

@@ -22,6 +22,21 @@ public interface SupportRepository {
 
     Optional<UserAccount> findUserById(long id);
 
+    /** 公众号 openid 免密登录：只返回已绑定的在职账号。 */
+    Optional<UserAccount> findUserByOpenid(String openid);
+
+    /** 绑定 openid；同一 openid 先从其他账号解绑，保证一个微信只对应一个员工。 */
+    void bindOpenid(long userId, String openid);
+
+    void unbindOpenid(long userId);
+
+    /** 店主新增员工（Q6 3–5 人使用）。手机号重复抛 DuplicateKeyException。 */
+    long insertUser(long shopId, String phone, String passwordHash, String nickname, String role);
+
+    int updateUserStatus(long shopId, long userId, int status);
+
+    int updateUserPassword(long shopId, long userId, String passwordHash);
+
     Set<String> findPermissions(String role);
 
     List<Warehouse> listWarehouses(long shopId);

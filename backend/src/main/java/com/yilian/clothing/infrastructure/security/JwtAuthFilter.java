@@ -48,9 +48,16 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             return true;
         }
         String path = request.getServletPath();
+        if ("GET".equals(request.getMethod()) && "/api/v1/auth/wechat/config".equals(path)) {
+            return true;
+        }
         return !path.startsWith("/api/") || ("POST".equals(request.getMethod())
-                && "/api/v1/auth/login".equals(path));
+                && PUBLIC_POSTS.contains(path));
     }
+
+    /** 匿名可调的 POST：密码登录、微信 code 登录、微信绑定（绑定内部仍校验密码）。 */
+    private static final Set<String> PUBLIC_POSTS = Set.of(
+            "/api/v1/auth/login", "/api/v1/auth/wechat/login", "/api/v1/auth/wechat/bind");
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)

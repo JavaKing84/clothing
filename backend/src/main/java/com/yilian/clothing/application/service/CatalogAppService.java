@@ -117,6 +117,37 @@ public class CatalogAppService {
                 version == null ? spu.version() : version);
     }
 
+    public String getCoverImage(String spuNo) {
+        Spu spu = catalogRepository.findSpuByNo(spuNo, false)
+                .orElseThrow(() -> BizException.of(ResultCode.SPU_NOT_FOUND));
+        return catalogRepository.findSpuCoverImage(spu.id()).orElse("");
+    }
+
+    @Transactional
+    public void updateCoverImage(String spuNo, String coverImage) {
+        Spu spu = catalogRepository.findSpuByNo(spuNo, false)
+                .orElseThrow(() -> BizException.of(ResultCode.SPU_NOT_FOUND));
+        if (coverImage == null || coverImage.isBlank()) {
+            catalogRepository.updateSpuCoverImage(spu.id(), null);
+            return;
+        }
+        String url = coverImage.strip();
+        int comma = url.indexOf(',');
+        if (!url.startsWith("data:image/") || comma < 0) {
+            throw BizException.of(ResultCode.PARAM_ERROR, "款式主图必须是有效的图片 data URL");
+        }
+        byte[] bytes;
+        try {
+            bytes = java.util.Base64.getDecoder().decode(url.substring(comma + 1));
+        } catch (IllegalArgumentException e) {
+            throw BizException.of(ResultCode.PARAM_ERROR, "款式主图 base64 解码失败");
+        }
+        if (bytes.length == 0 || bytes.length > 6 * 1024 * 1024) {
+            throw BizException.of(ResultCode.PARAM_ERROR, "款式主图大小需在 1B~6MB 之间");
+        }
+        catalogRepository.updateSpuCoverImage(spu.id(), url);
+    }
+
     public List<Supplier> suppliers() {
         return catalogRepository.listSuppliers();
     }

@@ -96,8 +96,15 @@ public class TryOnRepositoryImpl extends JdbcSupport implements TryOnRepository 
 
     @Override
     public void markRunning(long id) {
-        update("UPDATE biz_tryon_task SET status = ? WHERE id = ? AND status = ?",
+        update("UPDATE biz_tryon_task SET status = ?, attempts = attempts + 1 WHERE id = ? AND status = ?",
                 TryOnTask.RUNNING, id, TryOnTask.QUEUED);
+    }
+
+    @Override
+    public boolean claimQueued(long id) {
+        int rows = update("UPDATE biz_tryon_task SET status = ?, attempts = attempts + 1 WHERE id = ? AND status = ?",
+                TryOnTask.RUNNING, id, TryOnTask.QUEUED);
+        return rows == 1;
     }
 
     @Override
@@ -115,6 +122,15 @@ public class TryOnRepositoryImpl extends JdbcSupport implements TryOnRepository 
                 UPDATE biz_tryon_task SET status = ?, error_msg = ?, finish_time = CURRENT_TIMESTAMP(3)
                 WHERE id = ?
                 """, TryOnTask.FAILED, errorMsg, id);
+    }
+
+    @Override
+    public int failStuckRunning(int timeoutMinutes) {
+        return update("""
+                UPDATE biz_tryon_task
+                SET status = ?, error_msg = ?, finish_time = CURRENT_TIMESTAMP(3)
+                WHERE status = ? AND create_time < DATE_SUB(NOW(), INTERVAL ? MINUTE)
+                """, TryOnTask.FAILED, "生成超时，请重试", TryOnTask.RUNNING, timeoutMinutes);
     }
 
     @Override

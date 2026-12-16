@@ -72,6 +72,21 @@ public class StocktakeRepositoryImpl extends JdbcSupport implements StocktakeRep
     }
 
     @Override
+    public List<StocktakeTask> listTasks(Long warehouseId, int limit, int offset) {
+        if (warehouseId != null) {
+            return queryList("""
+                            SELECT * FROM inv_stocktake_task
+                            WHERE warehouse_id = ?
+                            ORDER BY create_time DESC, id DESC LIMIT ? OFFSET ?
+                            """, TASK, warehouseId, limit, offset);
+        }
+        return queryList("""
+                        SELECT * FROM inv_stocktake_task
+                        ORDER BY create_time DESC, id DESC LIMIT ? OFFSET ?
+                        """, TASK, limit, offset);
+    }
+
+    @Override
     public int scan(String taskNo, long skuId, int qty) {
         return update("""
                         UPDATE inv_stocktake_item i

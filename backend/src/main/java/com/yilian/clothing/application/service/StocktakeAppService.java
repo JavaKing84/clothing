@@ -64,9 +64,13 @@ public class StocktakeAppService {
 
     @Transactional
     public ScanResult scan(String taskNo, String barcode, int qty) {
+        return scan(taskNo, barcode, null, qty);
+    }
+
+    @Transactional
+    public ScanResult scan(String taskNo, String barcode, Long skuId, int qty) {
         StocktakeTask task = requireDoing(taskNo);
-        SkuView sku = catalogRepository.findSkuByBarcode(barcode, true)
-                .orElseThrow(() -> BizException.of(ResultCode.BARCODE_UNKNOWN).with("barcode", barcode));
+        SkuView sku = resolveSku(barcode, skuId);
         int rows = stocktakeRepository.scan(taskNo, sku.id(), qty);
         if (rows == 0) {
             // 盘点范围是建单时的快照；盘点期间新入库的 SKU 不在范围内。
@@ -129,6 +133,25 @@ public class StocktakeAppService {
         StocktakeTask task = stocktakeRepository.findByNo(taskNo, false)
                 .orElseThrow(() -> BizException.of(ResultCode.NOT_FOUND, "盘点单不存在"));
         return stocktakeRepository.findDiffItems(task.id());
+    }
+
+    public List<StocktakeTask> list(Long warehouseId, int page, int size) {
+        int p = Math.max(page, 1);
+        int s = Math.min(Math.max(size, 1), 100);
+        return stocktakeRepository.listTasks(warehouseId, s, (p - 1) * s);
+    }
+
+    private SkuView resolveSku(String barcode, Long skuId) {
+        if (skuId != null) {
+            return catalogRepository.findSkuById(skuId, true)
+                    .orElseThrow(() -> BizException.of(ResultCode.SKU_NOT_FOUND));
+        }
+        if (barcode == null || barcode.isBlank()) {
+            throw BizException.of(ResultCode.PARAM_ERROR, "请扫码或选择一个商品规格");
+        }
+        String code = barcode.strip();
+        return catalogRepository.findSkuByBarcode(code, true)
+                .orElseThrow(() -> BizException.of(ResultCode.BARCODE_UNKNOWN).with("barcode", code));
     }
 
     private StocktakeTask requireDoing(String taskNo) {

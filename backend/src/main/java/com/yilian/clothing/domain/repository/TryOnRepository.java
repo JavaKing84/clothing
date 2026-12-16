@@ -18,9 +18,15 @@ public interface TryOnRepository {
 
     void markRunning(long id);
 
+    /** 原子抢占队列任务：只有 QUEUED 能进入 RUNNING，防 MQ 重复投递导致重复生成。 */
+    boolean claimQueued(long id);
+
     void markSucceeded(long id, String resultImage, String provider, long elapsedMs);
 
     void markFailed(long id, String errorMsg);
+
+    /** 将长时间卡在 RUNNING 的孤儿任务标为 FAILED，防止状态永远卡住。 */
+    int failStuckRunning(int timeoutMinutes);
 
     /** 当日该操作人已成功的任务数（额度限流用）。 */
     long countTodaySucceededByOperator(long operatorId);

@@ -50,4 +50,8 @@ public interface CatalogRepository {
     List<String> distinctSeasons();
 
     List<String> distinctCategories();
+
+    Optional<String> findSpuCoverImage(long spuId);
+
+    void updateSpuCoverImage(long spuId, String coverImage);
 }

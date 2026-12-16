@@ -79,6 +79,20 @@ public class CatalogController {
         return Result.ok();
     }
 
+    @Operation(summary = "获取款式实拍主图（AI 试衣用）")
+    @GetMapping("/products/{spuNo}/cover")
+    public Result<Map<String, String>> getCover(@PathVariable String spuNo) {
+        return Result.ok(Map.of("spuNo", spuNo, "coverImage", catalogAppService.getCoverImage(spuNo)));
+    }
+
+    @Operation(summary = "保存款式实拍主图（AI 试衣默认服装图）")
+    @PutMapping("/products/{spuNo}/cover")
+    @RequirePermission(Permission.CATALOG_WRITE)
+    public Result<Void> updateCover(@PathVariable String spuNo, @RequestBody CoverRequest request) {
+        catalogAppService.updateCoverImage(spuNo, request == null ? null : request.coverImage());
+        return Result.ok();
+    }
+
     @Operation(summary = "供货商列表（Q31）")
     @GetMapping("/suppliers")
     public Result<List<Supplier>> suppliers() {
@@ -140,6 +154,9 @@ public class CatalogController {
 
     public record PriceRequest(BigDecimal purchasePrice, BigDecimal retailPrice, BigDecimal specialPrice,
                                Integer version) {
+    }
+
+    public record CoverRequest(String coverImage) {
     }
 
     public record SupplierRequest(@NotBlank String supplierName, String contact, String phone) {

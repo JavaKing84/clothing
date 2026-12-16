@@ -1,0 +1,18 @@
+{
+  "name": "衣恋时尚女装 · 扫码出入库",
+  "short_name": "衣恋库存",
+  "description": "服装店扫码出入库、实时库存矩阵、盘点挂账与 AI 试衣",
+  "start_url": "./#/home",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f6f2ea",
+  "theme_color": "#c0392b",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
